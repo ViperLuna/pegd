@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>PEG'D — A Viperbot Game</title>
+<meta name="description" content="Pinball meets Plinko. 50 balls. Some multipliers are bad. Don't get peg'd.">
+<meta name="theme-color" content="#021a38">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PEG'D">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preload" href="fonts/orbitron-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <aside id="left" class="panel">
+    <h2>Specials</h2>
+    <ul class="legend">
+      <li><i class="dot bumper"></i><b>Bumper</b> kicks the ball hard</li>
+      <li><i class="dot gold"></i><b>Gold</b> big base points</li>
+      <li><i class="dot boost"></i><b>Boost</b> next ball is worth more and moves faster</li>
+      <li><i class="dot warp"></i><b>Warp</b> pairs teleport the ball</li>
+      <li class="bad"><i class="dot dud"></i><b>Dud</b> halves your base</li>
+      <li class="bad"><i class="dot sub"></i><b>Subtractor</b> eats base points</li>
+    </ul>
+    <h2>Stages</h2>
+    <ol id="stageList" class="stages"></ol>
+  </aside>
+
+  <main id="stage">
+    <div id="view"><canvas id="c" aria-label="PEG'D game board"></canvas></div>
+    <div id="bar">
+      <button id="dropBtn" type="button">DROP <small>space</small></button>
+      <button id="muteBtn" type="button" aria-label="Toggle sound">SFX ON</button>
+    </div>
+
+    <section id="splash" class="overlay">
+      <div class="scrim"></div>
+      <div class="splash-ui">
+        <button id="startBtn" type="button">TAP TO START</button>
+        <p class="best">BEST <span id="bestSplash">0</span></p>
+        <ul class="how">
+          <li>Ball slides back and forth. <b>Tap / space to drop.</b></li>
+          <li>Pegs build the ball's <b>base</b>. The slot it lands in <b>multiplies</b> it.</li>
+          <li>50 balls. It gets meaner every 10. <b>Don't get peg'd.</b></li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="over" class="overlay hidden">
+      <div class="over-card">
+        <p class="kicker">FINAL SCORE</p>
+        <h1 id="finalScore">0</h1>
+        <h2 id="rank">ROOKIE</h2>
+        <p id="newBest" class="newbest hidden">NEW BEST</p>
+        <ul id="achList" class="achlist"></ul>
+        <button id="againBtn" type="button">PLAY AGAIN</button>
+      </div>
+    </section>
+
+    <div id="toast" class="toast hidden"></div>
+  </main>
+
+  <aside id="right" class="panel">
+    <h2>Run</h2>
+    <p class="big"><span id="sideScore">0</span></p>
+    <p class="muted">Best <span id="sideBest">0</span> &middot; Games <span id="sideGames">0</span></p>
+    <h2>Last drops</h2>
+    <ol id="log" class="log"></ol>
+    <h2>Achievements</h2>
+    <ul id="achSide" class="achlist"></ul>
+  </aside>
+
+</div>
+<script src="js/game.js"></script>
+<script>
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(function(){});
+}
+</script>
+</body>
+</html>
