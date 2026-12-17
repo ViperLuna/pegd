@@ -73,7 +73,7 @@ let pendingBoost = 0, tier = 1, base = 0, baseShown = 0;
 let aimX = W / 2, aimDir = 1, ball = null, trail = [];
 let slotVals = [], slotAnim = 0, landedSlot = -1, landedTimer = 0;
 let hitCount = 0, warpCount = 0, boostedThisDrop = new Set();
-let log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
+let stuckEvents = 0, stuckX = 0, stuckY = 0, log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
 const particles = [], floats = [];
 const pegs = [];
 const dividers = [];
@@ -83,7 +83,10 @@ const dividers = [];
   for (let r = 0; r < 14; r++) {
     const y = 196 + r * 40, even = r % 2 === 0;
     const n = even ? 11 : 10, x0 = even ? 25 : 50;
-    for (let i = 0; i < n; i++) pegs.push({ x: x0 + i * 50, y, type: 'normal', flash: 0, cd: 0, pair: -1, r: RP });
+    for (let i = 0; i < n; i++) {
+      if (even && (i === 0 || i === n - 1)) continue;   // no wall-wedge gaps narrower than the ball
+      pegs.push({ x: x0 + i * 50, y, type: 'normal', flash: 0, cd: 0, pair: -1, r: RP });
+    }
   }
   for (let i = 1; i < NSLOT; i++) dividers.push({ x: i * SLOT_W, y1: SLOT_TOP, y2: SLOT_BOT });
 })();
@@ -403,8 +406,13 @@ function update(dt) {
     const steps = Math.ceil(dt / (1 / 240)), h = dt / steps;
     for (let i = 0; i < steps; i++) physicsStep(h);
     if (mode === 'drop') {
-      if (Math.hypot(ball.vx, ball.vy) < 14) stuckT += dt; else stuckT = 0;
-      if (stuckT > 0.8) { ball.vx += rnd(-220, 220); ball.vy -= 120; stuckT = 0; }
+      // anti-stuck: if the ball barely moved for ~0.5s, shove it away from the nearest wall
+      if (Math.hypot(ball.x - stuckX, ball.y - stuckY) > 8) { stuckX = ball.x; stuckY = ball.y; stuckT = 0; }
+      else stuckT += dt;
+      if (stuckT > 0.5) {
+        const dir = ball.x < W / 2 ? 1 : -1;
+        ball.vx = dir * rnd(140, 260); ball.vy = -rnd(120, 220); stuckT = 0; stuckEvents++;
+      }
       if (mode === 'drop' && (trail.length === 0 || Math.hypot(trail[0].x - ball.x, trail[0].y - ball.y) > 4))
         { trail.unshift({ x: ball.x, y: ball.y }); if (trail.length > 16) trail.pop(); }
     }
@@ -610,6 +618,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { get state() { return { mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { get state() { return { stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
