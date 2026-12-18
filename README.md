@@ -26,3 +26,6 @@ Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle
 
 ## Board length
 The board grows each stage: 14 rows in stage 1, then +5 per stage (19, 24, 29, 34). A camera follows the ball down while the slot bar, HUD and header stay fixed; special-peg counts scale with length. Try other growth rates with `?rowgain=N` (0 keeps every stage at 14 rows). Test-only: `?debug&skipto=41` starts a run at ball 41.
+
+## Bankrupt
+From ball 45 on, one of the two x0 slots turns into BANKRUPT (random position, reshuffled every ball). Landing it ends the run on the spot and you leave with nothing; the run is recorded on neither board. The Bank window announces it before ball 45 and reminds in every window after. All Bank window text (board growth, jackpot, slot swaps, new pegs) is generated from the stage data, so retuning a stage updates the warnings automatically.

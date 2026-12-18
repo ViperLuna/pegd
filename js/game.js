@@ -44,6 +44,20 @@ const RANKS = [ // [min score, title] — placeholder ladder, tuned later
   [16000, 'PEG LEGEND'], [30000, 'PEG GOD'],
 ];
 
+const BANKRUPT_FROM = 45;               // from this ball on, one x0 slot becomes BANKRUPT
+// What the Bank window announces. EVENTS are shown (highlighted) in the window before the ball they name;
+// HAZARDS are repeated as reminders in every later window once they are live.
+const EVENTS = [
+  { ball: 41, title: 'THE FINALE', danger: false, text: 'The Bank prompt now comes after every ball. Bank it, or risk the next one.' },
+  { ball: BANKRUPT_FROM, title: 'NEW: BANKRUPT SLOT', danger: true,
+    text: 'One of the ×0 slots turns into BANKRUPT. Land it and your run ENDS: you leave with nothing. Bank now to keep your score.' },
+];
+const HAZARDS = [
+  { from: 41, text: '−×2 slot is live: a big ball can cost you.' },
+  { from: 41, text: 'Subtractor pegs are live: they eat base points.' },
+  { from: BANKRUPT_FROM, text: 'BANKRUPT is live: one ×0 slot ends your run with nothing.' },
+];
+const PEG_NEWS = { dud: 'Dud pegs appear: they halve your base (once per drop).', sub: 'Subtractor pegs appear: they eat base points.' };
 const ACH = {
   pegd:    { name: "Got Peg'd — finish below zero" },
   jackpot: { name: 'Jackpot — land the center slot' },
@@ -57,7 +71,7 @@ const $ = id => document.getElementById(id);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('en-US');
-const fmtMult = m => (m < 0 ? '−×' + Math.abs(m) : '×' + m);
+const fmtMult = m => (m === 'bankrupt' ? 'BANKRUPT' : m < 0 ? '−×' + Math.abs(m) : '×' + m);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pegd.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('pegd.' + k, JSON.stringify(v)); } catch (e) {} },
@@ -83,7 +97,7 @@ let pendingBoost = 0, tier = 1, base = 0, baseShown = 0;
 let aimX = W / 2, aimDir = 1, ball = null, trail = [];
 let slotVals = [], slotAnim = 0, landedSlot = -1, landedTimer = 0;
 let hitCount = 0, warpCount = 0, boostedThisDrop = new Set();
-let tierLog = [], maxTier = 1, stuckEvents = 0, stuckX = 0, stuckY = 0, log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
+let bankruptHit = false, tierLog = [], maxTier = 1, stuckEvents = 0, stuckX = 0, stuckY = 0, log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
 const particles = [], floats = [];
 const pegs = [];
 const dividers = [];
@@ -339,6 +353,10 @@ function setupBall() {
   }
   const others = shuffle(st.slots.slice());
   slotVals = others.slice(0, 3).concat([st.jackpot], others.slice(3));
+  if (ballNo >= BANKRUPT_FROM) {                                  // one of the x0 slots turns into BANKRUPT
+    const zeros = slotVals.map((v, i) => v === 0 ? i : -1).filter(i => i >= 0);
+    if (zeros.length) slotVals[zeros[Math.floor(Math.random() * zeros.length)]] = 'bankrupt';
+  }
   slotAnim = 0.45;
   if ((ballNo - 1) % STAGE_LEN === 0 || !pegs.length) buildBoard(BASE_ROWS + ROW_GAIN * si);
   pickSpecials(st);
@@ -347,7 +365,7 @@ function setupBall() {
   base = 0; baseShown = 0; hitCount = 0; warpCount = 0; boostedThisDrop.clear();
   ball = null; trail = []; landedSlot = -1; dropT = 0; stuckT = 0;
   aimX = rnd(RAIL_MIN + 40, RAIL_MAX - 40); aimDir = Math.random() < 0.5 ? -1 : 1;
-  mode = 'aim'; userScrolled = false; dropPending = null;
+  mode = 'aim'; userScrolled = false; dropPending = null; bankruptHit = false;
   maxTier = Math.max(maxTier, tier); tierLog.push(tier);
   updateSide();
 }
@@ -465,55 +483,88 @@ function land() {
   const slot = clamp(Math.floor(ball.x / SLOT_W), 0, NSLOT - 1), m = slotVals[slot];
   landedSlot = slot; mode = 'landed'; landedTimer = 1.25;
   if (boostedThisDrop.size === 0) pendingBoost = 0;        // missed a boost peg: chain breaks
-  const result = Math.round(base * m);
-  score += result;
+  const bust = m === 'bankrupt';
+  const result = bust ? -Math.max(0, score) : Math.round(base * m);     // bankrupt wipes everything you had
+  score += result; bankruptHit = bust;
   const cx = slot * SLOT_W + SLOT_W / 2;
   floatText(cx, SLOT_TOP - 20, (result >= 0 ? '+' : '−') + fmt(Math.abs(result)), result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#9bf0ff', 1.4, 30);
   burst(cx, SLOT_TOP + 30, result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#52e3ff', 26);
-  shake = result < 0 || m >= 5 ? 14 : 6;
-  const kind = slot === 3 ? 'jackpot' : (m < 0 || (m > 0 && m < 1)) ? 'bad' : m === 0 ? 'zero' : 'good';
+  shake = bust ? 26 : result < 0 || m >= 5 ? 14 : 6;
+  if (bust) floatText(cx, SLOT_TOP - 58, 'BANKRUPT', '#ff1744', 2, 28);
+  const kind = bust ? 'bad' : slot === 3 ? 'jackpot' : (m < 0 || (m > 0 && m < 1)) ? 'bad' : m === 0 ? 'zero' : 'good';
   if (playStinger(kind)) landedTimer = stingerBuf[kind].duration + 1.5;      // safety net only; normally released by onended
-  else if (m < 0) sfx.nope(); else if (m === 0 || m < 1) sfx.meh(); else sfx.good(m);
+  else if (bust || m < 0) sfx.nope(); else if (m === 0 || m < 1) sfx.meh(); else sfx.good(m);
   if (slot === 3) unlock('jackpot');
   log.unshift({ n: ballNo, base, m, result }); if (log.length > 10) log.pop();
   updateSide();
 }
 
 function afterLanding() {
+  if (bankruptHit) return endGame('bankrupt');          // the run is over: you leave with nothing
   if (ballNo >= TOTAL_BALLS) return endGame('survived');
   if (ballNo % STAGE_LEN === 0 || ballNo > 4 * STAGE_LEN) return showBank();   // every 10th, then every ball in the last stage
   setupBall();
 }
 
+function stageChanges(si) {                  // auto-generated from the stage data, so it never goes stale when we retune
+  const a = STAGES[si - 1], b = STAGES[si], out = [];
+  if (ROW_GAIN > 0) out.push('Board grows to ' + (BASE_ROWS + ROW_GAIN * si) + ' rows.');
+  if (a.jackpot !== b.jackpot) out.push('Center jackpot rises: ' + fmtMult(a.jackpot) + ' → ' + fmtMult(b.jackpot) + '.');
+  const cnt = arr => arr.reduce((m, v) => (m[v] = (m[v] || 0) + 1, m), {});
+  const ca = cnt(a.slots), cb = cnt(b.slots), gone = [], came = [];
+  for (const k in ca) for (let n = 0; n < ca[k] - (cb[k] || 0); n++) gone.push(+k);
+  for (const k in cb) for (let n = 0; n < cb[k] - (ca[k] || 0); n++) came.push(+k);
+  gone.sort((x, y) => y - x); came.sort((x, y) => y - x);
+  if (came.length) out.push('Slots change: ' + came.map((v, n) => fmtMult(gone[n]) + ' → ' + fmtMult(v)).join(', ') + '.');
+  for (const t in b.mix) if (!(t in a.mix) && PEG_NEWS[t]) out.push(PEG_NEWS[t]);
+  return out;
+}
+
 function showBank() {
   mode = 'bank';
-  const last = ballNo > 4 * STAGE_LEN, nextSt = STAGES[stageOf(ballNo + 1)];
+  const N = ballNo + 1, last = ballNo > 4 * STAGE_LEN, nextSt = STAGES[stageOf(N)];
   $('bankScore').textContent = fmt(score); $('bankScore').classList.toggle('neg', score < 0);
   $('bankTitle').textContent = last ? 'BANK IT?' : 'STAGE ' + (stageOf(ballNo) + 1) + ' CLEARED';
   $('bankSub').textContent = last
-    ? 'Ball ' + ballNo + '/' + TOTAL_BALLS + ' — the −×2 slot is live. ' + (TOTAL_BALLS - ballNo) + ' left.'
-    : 'Next up: stage ' + (stageOf(ballNo + 1) + 1) + ' — ' + nextSt.name;
+    ? 'Ball ' + ballNo + '/' + TOTAL_BALLS + ' done. ' + (TOTAL_BALLS - ballNo) + ' to go.'
+    : 'Next up: stage ' + (stageOf(N) + 1) + ' — ' + nextSt.name;
+  const notes = [];
+  if ((N - 1) % STAGE_LEN === 0) stageChanges(stageOf(N)).forEach(t => notes.push({ t, remind: false }));
+  HAZARDS.filter(h => h.from < N).forEach(h => notes.push({ t: h.text, remind: true }));
+  const ev = EVENTS.filter(e => e.ball === N);
+  const al = $('bankAlert');
+  al.classList.toggle('hidden', !ev.length);
+  if (ev.length) { $('bankAlertTitle').textContent = ev[0].title; $('bankAlertText').textContent = ev[0].text; al.classList.toggle('gold', !ev[0].danger); }
+  const ul = $('bankNotes'); ul.innerHTML = '';
+  notes.forEach(n => { const li = document.createElement('li'); li.textContent = n.t; if (n.remind) li.className = 'remind'; ul.appendChild(li); });
+  ul.classList.toggle('hidden', !notes.length);
   $('bankBtn').textContent = 'BANK ' + fmt(score);
   $('bank').classList.remove('hidden'); updateSide();
+  if (params.has('debug')) (window.__bankLog = window.__bankLog || []).push({ after: ballNo, alert: ev[0] ? ev[0].title : null, notes: notes.map(n => n.t) });
 }
 function doBank() { if (mode !== 'bank') return; $('bank').classList.add('hidden'); endGame('banked'); }
 function doKeep() { if (mode !== 'bank') return; $('bank').classList.add('hidden'); setupBall(); }
 
 function endGame(kind) {
   mode = 'over'; games++; store.set('games', games);
+  const bust = kind === 'bankrupt';
   if (score < 0) unlock('pegd');
   if (kind === 'survived' && stage5Start !== null && score > stage5Start) unlock('survivor');   // stage 5 was a net gain
-  const list = lb[kind], entry = { score, balls: ballNo, t: Date.now() };
-  list.push(entry); list.sort((a, b) => b.score - a.score);
-  const pos = list.indexOf(entry) + 1; if (list.length > 10) list.length = 10;
-  store.set('lb', lb);
+  let entry = null, pos = 0;
+  if (!bust) {                                           // a bankrupt run is on neither board: nothing was kept
+    const list = lb[kind]; entry = { score, balls: ballNo, t: Date.now() };
+    list.push(entry); list.sort((a, b) => b.score - a.score);
+    pos = list.indexOf(entry) + 1; if (list.length > 10) list.length = 10;
+    store.set('lb', lb);
+  }
   let rank = RANKS[0][1];
   for (const [min, name] of RANKS) if (score >= min) rank = name;
-  $('endKind').textContent = kind === 'banked' ? 'BANKED AT BALL ' + ballNo : 'SURVIVED ALL ' + TOTAL_BALLS;
-  const fs = $('finalScore'); fs.textContent = fmt(score); fs.classList.toggle('neg', score < 0);
+  if (bust) rank = 'LEFT WITH NOTHING';
+  $('endKind').textContent = bust ? 'BANKRUPT AT BALL ' + ballNo : kind === 'banked' ? 'BANKED AT BALL ' + ballNo : 'SURVIVED ALL ' + TOTAL_BALLS;
+  const fs = $('finalScore'); fs.textContent = fmt(score); fs.classList.toggle('neg', score < 0 || bust);
   $('rank').textContent = rank;
-  $('boardPos').textContent = pos <= 10 ? '#' + pos + ' on the ' + (kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
-  $('newBest').classList.toggle('hidden', !(pos === 1 && score > 0));
+  $('boardPos').textContent = bust ? 'No score recorded' : pos <= 10 ? '#' + pos + ' on the ' + (kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
+  $('newBest').classList.toggle('hidden', bust || !(pos === 1 && score > 0));
   renderBoard($('overSurvived'), 'survived', 3, kind === 'survived' ? entry : null);
   renderBoard($('overBanked'), 'banked', 3, kind === 'banked' ? entry : null);
   renderAch($('achList'));
@@ -594,6 +645,7 @@ function update(dt) {
 
 // ---------------------------------------------------------------- draw
 function slotColor(m) {
+  if (m === 'bankrupt') return '#ff1744';
   return m < 0 ? '#ff2a55' : m === 0 ? '#ff6a4d' : m < 1 ? '#ff9a3d' : m >= 5 ? '#ffd23f' : m >= 2 ? '#5dff9a' : '#52e3ff';
 }
 function drawSprite(s, x, y) { ctx.drawImage(s.c, x - s.half, y - s.half, s.half * 2, s.half * 2); }
@@ -651,7 +703,12 @@ function draw(time) {
     ctx.font = '900 ' + (i === 3 ? 26 : 22) + 'px Orbitron, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fillStyle = labelFlicker ? '#9bf0ff' : col;
-    ctx.fillText(labelFlicker ? fmtMult(shown) : fmtMult(m), x + SLOT_W / 2, SS_TOP + 80);
+    if (m === 'bankrupt' && !labelFlicker) {                    // BANKRUPT: pulsing red slot, two-line label
+      const pul = 0.5 + 0.5 * Math.sin(time / 170);
+      ctx.fillStyle = 'rgba(255,23,68,' + (0.18 + 0.22 * pul) + ')'; ctx.fillRect(x + 2, SS_TOP, SLOT_W - 4, SS_BOT - SS_TOP);
+      ctx.font = '900 14px Orbitron, sans-serif'; ctx.fillStyle = '#ff5a78'; ctx.shadowColor = '#ff1744'; ctx.shadowBlur = 14;
+      ctx.fillText('BANK', x + SLOT_W / 2, SS_TOP + 66); ctx.fillText('RUPT', x + SLOT_W / 2, SS_TOP + 86);
+    } else ctx.fillText(labelFlicker ? fmtMult(shown) : fmtMult(m), x + SLOT_W / 2, SS_TOP + 80);
     ctx.shadowBlur = 0;
   }
   ctx.strokeStyle = '#52e3ff'; ctx.lineWidth = 5; ctx.lineCap = 'round';
@@ -840,6 +897,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, setSlots: v => { slotVals = v; }, setScore: v => { score = v; }, doBank, doKeep, lb: () => lb, get state() { return { bankruptHit, aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
