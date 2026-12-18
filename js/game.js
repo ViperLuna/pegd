@@ -125,7 +125,7 @@ function tone(freq, dur = 0.12, type = 'sine', vol = 0.5, slideTo = 0, delay = 0
 const TRACKS = {
   menu:    { url: 'assets/music/menu.mp3',    trim: 1.0,  order: ['menu', 'waiting', 'drop'] },
   waiting: { url: 'assets/music/waiting.mp3', trim: 0.93, order: ['waiting', 'menu', 'drop'] },
-  drop:    { url: 'assets/music/drop.mp3',    trim: 0.85, order: ['drop', 'waiting', 'menu'] },
+  drop:    { url: 'assets/music/drop.mp3',    trim: 1.1,  order: ['drop', 'waiting', 'menu'] },
 };
 // Landing stingers: one-shots that cut the song instantly, then hand back to the current mood.
 const STINGERS = { bad: 'assets/sfx/land-bad.wav', good: 'assets/sfx/land-good.wav', jackpot: 'assets/sfx/land-jackpot.wav', zero: 'assets/sfx/land-zero.wav' };
