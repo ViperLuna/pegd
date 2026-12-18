@@ -73,7 +73,7 @@ let pendingBoost = 0, tier = 1, base = 0, baseShown = 0;
 let aimX = W / 2, aimDir = 1, ball = null, trail = [];
 let slotVals = [], slotAnim = 0, landedSlot = -1, landedTimer = 0;
 let hitCount = 0, warpCount = 0, boostedThisDrop = new Set();
-let stuckEvents = 0, stuckX = 0, stuckY = 0, log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
+let tierLog = [], maxTier = 1, stuckEvents = 0, stuckX = 0, stuckY = 0, log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
 const particles = [], floats = [];
 const pegs = [];
 const dividers = [];
@@ -238,6 +238,7 @@ function setupBall() {
   aimX = rnd(RAIL_MIN + 40, RAIL_MAX - 40); aimDir = Math.random() < 0.5 ? -1 : 1;
   mode = 'aim';
   if (tier >= 4) unlock('fullsend');
+  maxTier = Math.max(maxTier, tier); tierLog.push(tier);
   updateSide();
 }
 
@@ -263,10 +264,11 @@ function pegHit(p, nx, ny, speed) {
     case 'bumper': ball.vx += nx * 650; ball.vy += ny * 650; sfx.bumper(); burst(p.x, p.y, t.color, 12); break;
     case 'gold': sfx.gold(); burst(p.x, p.y, t.color, 14); floatText(p.x, p.y - 14, '+' + pts, t.color); break;
     case 'boost':
-      if (!boostedThisDrop.has(p)) {
-        boostedThisDrop.add(p); pendingBoost = Math.min(3, pendingBoost + 1);
-        floatText(p.x, p.y - 14, 'NEXT BALL ↑', t.color); burst(p.x, p.y, t.color, 14);
+      if (boostedThisDrop.size === 0) {                  // first boost this drop: chain up one tier
+        pendingBoost = tier;                              // next ball = tier + 1
+        floatText(p.x, p.y - 14, 'NEXT BALL ×' + (tier + 1), t.color); burst(p.x, p.y, t.color, 14);
       }
+      boostedThisDrop.add(p);
       sfx.boost(); break;
     case 'warp': if (p.cd <= 0) doWarp(p); break;
     case 'dud':
@@ -338,6 +340,7 @@ function physicsStep(dt) {
 function land() {
   const slot = clamp(Math.floor(ball.x / SLOT_W), 0, NSLOT - 1), m = slotVals[slot];
   landedSlot = slot; mode = 'landed'; landedTimer = 1.25;
+  if (boostedThisDrop.size === 0) pendingBoost = 0;        // missed a boost peg: chain breaks
   const result = Math.round(base * m);
   score += result;
   const cx = slot * SLOT_W + SLOT_W / 2;
@@ -399,7 +402,7 @@ function update(dt) {
   baseShown += (base - baseShown) * Math.min(1, dt * 14);
 
   if (mode === 'aim') {
-    const spd = 240 * (1 + 0.3 * (tier - 1));
+    const spd = Math.min(760, 240 * (1 + 0.3 * (tier - 1)));
     aimX += aimDir * spd * dt;
     if (aimX > RAIL_MAX) { aimX = RAIL_MAX; aimDir = -1; }
     if (aimX < RAIL_MIN) { aimX = RAIL_MIN; aimDir = 1; }
@@ -620,6 +623,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { get state() { return { stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
