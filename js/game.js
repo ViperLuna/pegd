@@ -132,7 +132,7 @@ const STINGERS = { bad: 'assets/sfx/land-bad.wav', good: 'assets/sfx/land-good.w
 const stingerBuf = {}; let stingerActive = false, lastStinger = null;
 const MUSIC_LEVEL = 0.5, FADE = 0.12, CUT = 0.02;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-let audioPrimed = false, mood = null, musicBus = null;
+let audioPrimed = false, mood = null, musicBus = null, curActive = null;
 function setupMusic() {
   if (BOT || musicBus || !AC) return;
   musicBus = AC.createGain(); musicBus.gain.value = muted ? 0 : MUSIC_LEVEL; musicBus.connect(AC.destination);
@@ -175,10 +175,15 @@ function updateMood(force) {
   mood = want;
   const active = want && TRACKS[want] && TRACKS[want].order.find(k => !TRACKS[k].failed);
   const tc = want === 'stinger' ? CUT : FADE;                 // stingers cut the song almost instantly
+  // A song restarts from its beginning whenever it plays again. Mute / background is only a
+  // pause (want === null), so that resumes in place; a stinger or another song ends the run.
+  const fresh = want !== null && (active || null) !== curActive;
+  if (want !== null) curActive = active || null;
   for (const k in TRACKS) {
     const t = TRACKS[k]; if (t.failed) continue;
     if (k === active) {
       t.token = (t.token || 0) + 1;
+      if (fresh) { try { t.el.currentTime = 0; } catch (e) {} }
       if (t.el.paused) t.el.play().catch(() => {});
       t.gain.gain.setTargetAtTime(t.trim, AC.currentTime, tc);
     } else {

@@ -19,7 +19,7 @@ Three looping songs, streamed and crossfaded by game state (no playlist):
 | `assets/music/waiting.mp3` | idle: ball sliding, bank/continue prompts |
 | `assets/music/drop.mp3` | from the drop until the ball has landed |
 
-Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle. Each song keeps its place while another plays. A missing file falls back to the nearest song; with none the game stays on synthesized effects.
+Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle. Each song restarts from its beginning every time it plays again (muting or backgrounding the app just pauses/resumes). A missing file falls back to the nearest song; with none the game stays on synthesized effects.
 
 ### Landing stingers
 `assets/sfx/land-{jackpot,good,zero,bad}.wav` play the instant a ball lands, cutting the song; when one ends the music returns to the current mood (normally Waiting). Jackpot = center slot, Zero = ×0, Bad = negative or ×0.5 slots, Good = everything else. All are loudness-matched to the songs (-14.3 LUFS).
