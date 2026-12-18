@@ -11,4 +11,4 @@ Dev tips: add `?bot=1&speed=8&debug` to the URL to watch an auto-playing bot at 
 Font: Orbitron (SIL OFL, see `fonts/OFL-LICENSE.txt`).
 
 ## Music
-Drop a looping track at `assets/music/theme.mp3` (mp3 or aac). It starts on the title-screen tap, which is what iOS/Safari requires, and obeys the SFX toggle. No file, no problem: the game just stays on synthesized sound effects.
+Drop one track at `assets/music/theme.mp3` (mp3, aac or ogg). It loops forever and gaplessly (single track, no playlist), starts on the title-screen tap as iOS/Safari requires, and obeys the SFX toggle. Tip: for a perfectly seamless loop, export with no silence at the ends; mp3 encoders add a few ms of padding. No file, no problem: the game just stays on synthesized sound effects.

@@ -114,19 +114,35 @@ function tone(freq, dur = 0.12, type = 'sine', vol = 0.5, slideTo = 0, delay = 0
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
-// ---- iOS/Safari audio unlock + background music slot -------------------------
+// ---- iOS/Safari audio unlock + background music loop --------------------------
 // Safari only allows sound after a real tap, and plays WebAudio silently while the
 // ringer switch is off unless an HTML <audio> element has claimed the session first.
-// Drop a looping track at assets/music/theme.mp3 and it starts on the title-screen tap.
+// One track, looped forever: assets/music/theme.mp3. It is decoded into a buffer and
+// looped gaplessly through WebAudio; if a device cannot decode it, a plain looping
+// <audio> element takes over. No playlist, by design.
 const MUSIC_URL = 'assets/music/theme.mp3';
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-let music = null, audioPrimed = false;
+let musicData = null, musicBuf = null, musicSrc = null, musicEl = null, musicVia = null, audioPrimed = false;
 function probeMusic() {
-  fetch(MUSIC_URL, { method: 'HEAD' }).then(r => {
-    if (!r.ok) return;
-    music = new Audio(MUSIC_URL); music.loop = true; music.preload = 'auto'; music.volume = 0.5; music.muted = muted;
-    if (mode !== 'splash' && mode !== 'over' && !muted) music.play().catch(() => {});
-  }).catch(() => {});
+  fetch(MUSIC_URL).then(r => r.ok ? r.arrayBuffer() : null).then(d => { if (d && d.byteLength > 1000) { musicData = d; if (AC && audioPrimed) startMusic(); } }).catch(() => {});
+}
+function startMusic() {
+  if (musicSrc || (musicEl && !musicEl.paused) || !musicData || !AC) return;
+  if (musicBuf) return playBuffer();
+  AC.decodeAudioData(musicData.slice(0)).then(buf => { musicBuf = buf; playBuffer(); }, playElement);
+}
+function playBuffer() {
+  if (musicSrc) return;
+  const g = AC.createGain(); g.gain.value = 1.6; g.connect(master);   // master gain doubles as the SFX/music mute
+  musicSrc = AC.createBufferSource(); musicSrc.buffer = musicBuf; musicSrc.loop = true;
+  musicSrc.connect(g); musicSrc.start(0); musicVia = 'buffer';
+}
+function playElement() {                       // fallback if the file can't be decoded to a buffer
+  if (!musicEl) {
+    const url = URL.createObjectURL(new Blob([musicData]));
+    musicEl = new Audio(url); musicEl.loop = true; musicEl.volume = 0.5; musicEl.muted = muted;
+  }
+  musicVia = 'element'; musicEl.play().catch(() => {});
 }
 function unlockAudio() {                      // call synchronously from a tap/click handler
   const a = audio();
@@ -135,11 +151,12 @@ function unlockAudio() {                      // call synchronously from a tap/c
     try { const el = new Audio(SILENT_WAV); el.setAttribute('playsinline', ''); el.play().catch(() => {}); } catch (e) {}
     try { if (a) { const src = a.createBufferSource(); src.buffer = a.createBuffer(1, 1, 22050); src.connect(a.destination); src.start(0); } } catch (e) {}
   }
-  if (music && !muted && music.paused) music.play().catch(() => {});
+  startMusic();
 }
-document.addEventListener('visibilitychange', () => {
-  if (!music) return;
-  if (document.hidden) music.pause(); else if (!muted && mode !== 'splash') music.play().catch(() => {});
+document.addEventListener('visibilitychange', () => {       // no music while the app is in the background
+  if (!AC) return;
+  if (document.hidden) { AC.suspend(); if (musicEl) musicEl.pause(); }
+  else { AC.resume(); if (musicEl && !muted && mode !== 'splash') musicEl.play().catch(() => {}); }
 });
 
 const PENT = [0, 2, 4, 7, 9];
@@ -652,7 +669,7 @@ function renderBoard(ol, kind, n, hi) {
 function setMute(m) {
   muted = m; store.set('muted', m); $('muteBtn').textContent = m ? 'SFX OFF' : 'SFX ON'; $('muteBtn').classList.toggle('off', m);
   if (master) master.gain.value = m ? 0 : 0.22;
-  if (music) { music.muted = m; if (!m && mode !== 'splash') music.play().catch(() => {}); }
+  if (musicEl) { musicEl.muted = m; if (!m && mode !== 'splash') musicEl.play().catch(() => {}); }
 }
 
 // ---------------------------------------------------------------- input
@@ -692,6 +709,6 @@ function frame(now) {
 probeMusic(); setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => music && { paused: music.paused, muted: music.muted }, primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => musicData && { via: musicVia, loop: musicSrc ? musicSrc.loop : musicEl ? musicEl.loop : null, state: AC && AC.state }, primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
