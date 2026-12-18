@@ -87,7 +87,13 @@ const canvas = $('c'), ctx = canvas.getContext('2d');
 let scale = 1, dpr = 1, sprites = {};
 let mode = 'splash';                    // splash | menu | aim | drop | landed | bank | over
 let ballNo = 0, score = 0, games = store.get('games', 0);
-let lb = store.get('lb', { banked: [], survived: [] });
+let lb = store.get('lb', { banked: [], survived: [], losers: [] });
+lb.losers = lb.losers || [];
+['banked', 'survived'].forEach(k => {                  // negative runs live on the Losers board only
+  const neg = lb[k].filter(e => e.score < 0);
+  if (neg.length) { neg.forEach(e => lb.losers.push({ score: e.score, balls: e.balls, kind: k, t: e.t })); lb[k] = lb[k].filter(e => e.score >= 0); }
+});
+lb.losers.sort((a, b) => a.score - b.score); lb.losers.length = Math.min(lb.losers.length, 10);
 scrollHintSeen = store.get('scrolled', false);
 const BANKAT = parseInt(params.get('bankAt')) || 0; let botT = 0;
 let ach = store.get('ach', {});
@@ -551,9 +557,10 @@ function endGame(kind) {
   if (score < 0) unlock('pegd');
   if (kind === 'survived' && stage5Start !== null && score > stage5Start) unlock('survivor');   // stage 5 was a net gain
   let entry = null, pos = 0;
-  if (!bust) {                                           // a bankrupt run is on neither board: nothing was kept
-    const list = lb[kind]; entry = { score, balls: ballNo, t: Date.now() };
-    list.push(entry); list.sort((a, b) => b.score - a.score);
+  const lose = score < 0, key = lose ? 'losers' : bust ? null : kind;   // negative -> Losers; bankrupt at 0 -> no board
+  if (key) {
+    const list = lb[key]; entry = { score, balls: ballNo, kind, t: Date.now() };
+    list.push(entry); list.sort(lose ? (a, b) => a.score - b.score : (a, b) => b.score - a.score);
     pos = list.indexOf(entry) + 1; if (list.length > 10) list.length = 10;
     store.set('lb', lb);
   }
@@ -563,10 +570,12 @@ function endGame(kind) {
   $('endKind').textContent = bust ? 'BANKRUPT AT BALL ' + ballNo : kind === 'banked' ? 'BANKED AT BALL ' + ballNo : 'SURVIVED ALL ' + TOTAL_BALLS;
   const fs = $('finalScore'); fs.textContent = fmt(score); fs.classList.toggle('neg', score < 0 || bust);
   $('rank').textContent = rank;
-  $('boardPos').textContent = bust ? 'No score recorded' : pos <= 10 ? '#' + pos + ' on the ' + (kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
-  $('newBest').classList.toggle('hidden', bust || !(pos === 1 && score > 0));
-  renderBoard($('overSurvived'), 'survived', 3, kind === 'survived' ? entry : null);
-  renderBoard($('overBanked'), 'banked', 3, kind === 'banked' ? entry : null);
+  $('boardPos').textContent = !key ? 'No score recorded' : pos <= 10 ? '#' + pos + ' on the ' + (lose ? 'LOSERS' : kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
+  const nb = $('newBest'); nb.textContent = lose ? 'WORST RUN YET' : 'NEW #1'; nb.classList.toggle('neg', lose);
+  nb.classList.toggle('hidden', !key || pos !== 1);
+  renderBoard($('overSurvived'), 'survived', 3, key === 'survived' ? entry : null, false);
+  renderBoard($('overBanked'), 'banked', 3, key === 'banked' ? entry : null, false);
+  renderBoard($('overLosers'), 'losers', 3, key === 'losers' ? entry : null, false);
   renderAch($('achList'));
   $('over').classList.remove('hidden');
   updateSide();
@@ -816,7 +825,7 @@ function updateSide() {
   const top = k => lb[k].length ? fmt(lb[k][0].score) : '—';
   $('bestSplash').textContent = 'SURVIVED ' + top('survived') + '  ·  BANKED ' + top('banked');
   $('bestMenu').textContent = $('bestSplash').textContent;
-  renderBoard($('lbSurvived'), 'survived', 5); renderBoard($('lbBanked'), 'banked', 5);
+  renderBoard($('lbSurvived'), 'survived', 5); renderBoard($('lbBanked'), 'banked', 5); renderBoard($('lbLosers'), 'losers', 5);
   const ol = $('log'); ol.innerHTML = '';
   log.forEach(e => {
     const li = document.createElement('li');
@@ -824,13 +833,13 @@ function updateSide() {
     ol.appendChild(li);
   });
 }
-function renderBoard(ol, kind, n, hi) {
+function renderBoard(ol, kind, n, hi, detail = true) {
   if (!ol) return; ol.innerHTML = '';
   const list = lb[kind];
   if (!list.length) { ol.innerHTML = '<li class="muted"><span>no runs yet</span></li>'; return; }
   list.slice(0, n).forEach((e, i) => {
     const li = document.createElement('li'); if (e === hi || (hi && e.t === hi.t)) li.className = 'me';
-    li.innerHTML = '<span>#' + (i + 1) + (kind === 'banked' ? ' · ball ' + e.balls : '') + '</span><span class="' + (e.score < 0 ? 'neg' : 'pos') + '">' + fmt(e.score) + '</span>';
+    li.innerHTML = '<span>#' + (i + 1) + (!detail ? '' : kind === 'banked' ? ' · ball ' + e.balls : kind === 'losers' ? ' · ' + (e.kind === 'bankrupt' ? 'bankrupt ' : e.kind === 'banked' ? 'banked ' : 'survived ') + (e.kind === 'survived' ? '' : e.balls) : '') + '</span><span class="' + (e.score < 0 ? 'neg' : 'pos') + '">' + fmt(e.score) + '</span>';
     ol.appendChild(li);
   });
 }

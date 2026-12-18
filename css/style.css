@@ -31,6 +31,7 @@ button small{font-size:10px;opacity:.6;margin-left:6px;letter-spacing:.1em}
 #finalScore.neg{color:var(--bad);text-shadow:0 0 24px var(--bad)}
 #rank{margin:0 0 10px;font-size:22px;letter-spacing:.18em;color:var(--gold)}
 .newbest{color:#5dff9a;letter-spacing:.3em;font-size:13px;margin:0 0 10px;animation:pulse 1s infinite}
+.newbest.neg{color:var(--bad)}
 .achlist{list-style:none;padding:0;margin:10px 0 16px;font-size:11px;line-height:1.7}
 .achlist li{color:var(--mute)}
 .achlist li.got{color:var(--gold)}
@@ -72,8 +73,8 @@ button small{font-size:10px;opacity:.6;margin-left:6px;letter-spacing:.1em}
 button.ghost{background:#0b2d4d;color:var(--cy2);box-shadow:inset 0 0 0 1px #1a5a7a}
 .hint{font-size:10px;letter-spacing:.2em;margin-top:12px}
 .boardpos{margin:0 0 6px;letter-spacing:.14em;font-size:11px}
-.boards{display:flex;gap:18px;justify-content:center;margin:8px 0 14px;font-size:11px}
-.boards>div{flex:1;max-width:180px}
+.boards{display:flex;gap:10px;justify-content:center;margin:8px 0 14px;font-size:11px}
+.boards>div{flex:1;max-width:130px}
 .boards h3{margin:0 0 6px;font-size:10px;letter-spacing:.25em;color:var(--cy)}
 .log li.me{color:var(--gold)}
 .muted{color:var(--mute)}

@@ -29,3 +29,6 @@ The board grows each stage: 14 rows in stage 1, then +5 per stage (19, 24, 29, 3
 
 ## Bankrupt
 From ball 45 on, one of the two x0 slots turns into BANKRUPT (random position, reshuffled every ball). Landing it ends the run on the spot and you leave with nothing; the run is recorded on neither board. The Bank window announces it before ball 45 and reminds in every window after. All Bank window text (board growth, jackpot, slot swaps, new pegs) is generated from the stage data, so retuning a stage updates the warnings automatically.
+
+## Leaderboards
+Three local boards: **Survived**, **Banked**, and **Losers**. Any run that ends below zero (banked, survived, or bankrupt while in debt) goes only on the Losers board, ranked most negative first.
