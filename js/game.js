@@ -12,7 +12,7 @@ const GRAV = 1500, REST = 0.55, MAXV = 1500;
 const RAIL_Y = 128, RAIL_MIN = 26, RAIL_MAX = W - 26;
 const SS_TOP = 772, SS_BOT = 928, NSLOT = 7, SLOT_W = W / NSLOT;   // slot bar as drawn on screen (always visible)
 let SLOT_TOP = SS_TOP, SLOT_BOT = SS_BOT;                           // where the slots sit in the world (moves down as boards grow)
-let camY = 0, camExtra = 0, boardRows = 14;                         // camera scroll, its max, and current row count
+let camY = 0, camExtra = 0, boardRows = 14, userScrolled = false, dropPending = null, scrollHintSeen = false;                         // camera scroll, its max, and current row count
 const CAM_FOCUS = 400;                                              // screen height the camera tries to keep the ball at
 const BASE_PTS = 10;
 
@@ -74,6 +74,7 @@ let scale = 1, dpr = 1, sprites = {};
 let mode = 'splash';                    // splash | menu | aim | drop | landed | bank | over
 let ballNo = 0, score = 0, games = store.get('games', 0);
 let lb = store.get('lb', { banked: [], survived: [] });
+scrollHintSeen = store.get('scrolled', false);
 const BANKAT = parseInt(params.get('bankAt')) || 0; let botT = 0;
 let ach = store.get('ach', {});
 if (store.get('achv', 1) < 2) { delete ach.survivor; store.set('ach', ach); store.set('achv', 2); }   // Survivor's rule changed: one-time reset
@@ -346,7 +347,7 @@ function setupBall() {
   base = 0; baseShown = 0; hitCount = 0; warpCount = 0; boostedThisDrop.clear();
   ball = null; trail = []; landedSlot = -1; dropT = 0; stuckT = 0;
   aimX = rnd(RAIL_MIN + 40, RAIL_MAX - 40); aimDir = Math.random() < 0.5 ? -1 : 1;
-  mode = 'aim';
+  mode = 'aim'; userScrolled = false; dropPending = null;
   maxTier = Math.max(maxTier, tier); tierLog.push(tier);
   updateSide();
 }
@@ -368,10 +369,14 @@ function startGame() {
 }
 
 function drop() {
-  if (mode !== 'aim' || camY > 3) return;           // wait for the camera to scroll back to the rail
+  if (mode !== 'aim' || dropPending) return;
+  if (camY > 3) { dropPending = { x: aimX }; userScrolled = false; return; }   // scrolled away: lock the aim, glide up, then release
+  release(aimX);
+}
+function release(x) {
   mode = 'drop';
   if (tier >= 4) unlock('fullsend');           // earned by actually dropping the x4+ ball, not by aiming it
-  ball = { x: aimX, y: RAIL_Y + 6, vx: rnd(-12, 12), vy: 40 };
+  ball = { x, y: RAIL_Y + 6, vx: rnd(-12, 12), vy: 40 };
   sfx.drop();
 }
 
@@ -541,6 +546,7 @@ function update(dt) {
   // camera: follow the ball down, hold at the slots while it lands, glide back up for the next ball
   let camT = 0;
   if (mode === 'drop' && ball) camT = ball.y - CAM_FOCUS; else if (mode === 'landed') camT = camExtra;
+  else if (mode === 'aim' && userScrolled && !dropPending) camT = camY;        // player is looking around: hands off
   camT = clamp(camT, 0, camExtra);
   camY += (camT - camY) * Math.min(1, dt * (mode === 'drop' ? 10 : mode === 'landed' ? 6 : 14));
   if (mode === 'drop' && ball) camY = clamp(camY, ball.y - 640, ball.y - 180);   // never lose the ball
@@ -552,11 +558,13 @@ function update(dt) {
   baseShown += (base - baseShown) * Math.min(1, dt * 14);
 
   if (mode === 'aim') {
-    const spd = 240 * (1 + 0.3 * (tier - 1));          // no cap: high tiers become a blur
-    aimX += aimDir * spd * dt;
-    if (aimX > RAIL_MAX) { aimX = RAIL_MAX; aimDir = -1; }
-    if (aimX < RAIL_MIN) { aimX = RAIL_MIN; aimDir = 1; }
-    if (BOT) { dropT += dt; if (dropT > 0.15 + Math.random() * 0.4) drop(); }
+    if (!dropPending) {                                  // the aim freezes the moment DROP is pressed
+      const spd = 240 * (1 + 0.3 * (tier - 1));          // no cap: high tiers become a blur
+      aimX += aimDir * spd * dt;
+      if (aimX > RAIL_MAX) { aimX = RAIL_MAX; aimDir = -1; }
+      if (aimX < RAIL_MIN) { aimX = RAIL_MIN; aimDir = 1; }
+      if (BOT) { dropT += dt; if (dropT > 0.15 + Math.random() * 0.4) drop(); }
+    } else if (camY <= 3) { const x = dropPending.x; dropPending = null; release(x); }   // camera is back at the rail: let go
   } else if (mode === 'bank') {
     if (BOT) { botT += dt; if (botT > 0.2) { botT = 0; ballNo === BANKAT ? doBank() : doKeep(); } }
   } else if (mode === 'drop' || mode === 'landed') {
@@ -607,7 +615,7 @@ function draw(time) {
   ctx.moveTo(RAIL_MIN - 8, RAIL_Y); ctx.lineTo(RAIL_MAX + 8, RAIL_Y); ctx.stroke();
   if (mode === 'aim') {
     ctx.save(); ctx.setLineDash([3, 9]); ctx.strokeStyle = '#9bf0ff44'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(aimX, RAIL_Y + 14); ctx.lineTo(aimX, SS_TOP); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(aimX, RAIL_Y + 14); ctx.lineTo(aimX, SLOT_TOP); ctx.stroke(); ctx.restore();
   }
   for (const p of pegs) {
     const vy = p.y - camY; if (vy < -24 || vy > H + 24) continue;          // off-screen: skip
@@ -650,6 +658,17 @@ function draw(time) {
   ctx.shadowColor = '#52e3ff'; ctx.shadowBlur = 10;
   for (const d of dividers) { ctx.beginPath(); ctx.moveTo(d.x, SS_TOP); ctx.lineTo(d.x, SS_BOT); ctx.stroke(); }
   ctx.shadowBlur = 0;
+  if (camExtra > 0 && (mode === 'aim' || mode === 'drop' || mode === 'landed')) {        // scroll position
+    const top = 140, bot = SS_TOP - 18, th = 46, ty = top + (bot - top - th) * (camY / camExtra);
+    ctx.fillStyle = '#52e3ff22'; ctx.fillRect(W - 8, top, 3, bot - top);
+    ctx.fillStyle = '#9bf0ffcc'; ctx.fillRect(W - 8, ty, 3, th);
+  }
+  if (!scrollHintSeen && camExtra > 0 && mode === 'aim' && !dropPending) {
+    ctx.globalAlpha = 0.55 + 0.35 * Math.sin(time / 300); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '700 12px Orbitron, sans-serif'; ctx.fillStyle = '#9bf0ff'; ctx.shadowColor = '#52e3ff'; ctx.shadowBlur = 8;
+    ctx.fillText('DRAG OR SCROLL TO LOOK AHEAD', W / 2, SS_TOP - 62);
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  }
 
   // ---- world layer, part 2: ball, trail, effects (on top of the slot bar so the ball lands visibly inside it)
   worldLayer();
@@ -779,8 +798,24 @@ window.addEventListener('keydown', e => {
     press();
   } else if (e.code === 'KeyM') setMute(!muted);
   else if (e.code === 'KeyB') doBank();
+  else if (mode === 'aim' && camExtra > 0 && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(e.code)) {
+    e.preventDefault();
+    if (e.code === 'Home') { userScrolled = true; camY = 0; } else if (e.code === 'End') { userScrolled = true; camY = camExtra; }
+    else lookAround((e.code.endsWith('Down') ? 1 : -1) * (e.code.startsWith('Page') ? 500 : 120));
+  }
 });
-canvas.addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'aim') drop(); });
+// The board itself only scrolls (before the drop). Dropping is the DROP button, Space or Enter, so
+// dragging to look around can never start a round by accident.
+function lookAround(dy) {                       // dy in board units; positive scrolls down the board
+  if (mode !== 'aim' || camExtra <= 0 || dropPending) return;
+  userScrolled = true; camY = clamp(camY + dy, 0, camExtra);
+  if (!scrollHintSeen) { scrollHintSeen = true; store.set('scrolled', true); }
+}
+let dragY = null;
+canvas.addEventListener('pointerdown', e => { e.preventDefault(); if (mode !== 'aim' || camExtra <= 0) return; dragY = e.clientY; try { canvas.setPointerCapture(e.pointerId); } catch (x) {} });
+canvas.addEventListener('pointermove', e => { if (dragY === null) return; lookAround(-(e.clientY - dragY) / scale); dragY = e.clientY; });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => canvas.addEventListener(t, () => { dragY = null; }));
+canvas.addEventListener('wheel', e => { if (mode !== 'aim' || camExtra <= 0) return; e.preventDefault(); lookAround(e.deltaY / scale); }, { passive: false });
 $('dropBtn').addEventListener('click', e => { e.currentTarget.blur(); press(); });
 $('startBtn').addEventListener('click', enterMenu);
 $('playBtn').addEventListener('click', startGame);
@@ -805,6 +840,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
