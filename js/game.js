@@ -66,7 +66,7 @@ const SPEED = clamp(parseFloat(params.get('speed')) || 1, 1, 40);
 // ---------------------------------------------------------------- state
 const canvas = $('c'), ctx = canvas.getContext('2d');
 let scale = 1, dpr = 1, sprites = {};
-let mode = 'splash';                    // splash | aim | drop | landed | bank | over
+let mode = 'splash';                    // splash | menu | aim | drop | landed | bank | over
 let ballNo = 0, score = 0, games = store.get('games', 0);
 let lb = store.get('lb', { banked: [], survived: [] });
 const BANKAT = parseInt(params.get('bankAt')) || 0; let botT = 0;
@@ -114,51 +114,57 @@ function tone(freq, dur = 0.12, type = 'sine', vol = 0.5, slideTo = 0, delay = 0
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
-// ---- iOS/Safari audio unlock + two-track music ----------------------------------
+// ---- iOS/Safari audio unlock + three-track music ---------------------------------
 // Safari only allows sound after a real tap, and plays WebAudio silently while the
 // ringer switch is off unless an HTML <audio> element has claimed the session first.
-// Two looping tracks run in sync and are crossfaded by game state:
-//   aim.mp3  - title, ball sliding, bank prompts, results (decisions)
-//   drop.mp3 - the ball in flight
-// If only one file exists it plays everywhere; if neither, the game is synth-only.
-const TRACKS = { aim: { url: 'assets/music/aim.mp3' }, drop: { url: 'assets/music/drop.mp3' } };
-const MUSIC_GAIN = 1.6, FADE = 0.09;
+// Three looping songs, streamed (they are minutes long) and crossfaded by game state:
+//   menu    - title menu and results screen
+//   waiting - any idle time: ball sliding, bank prompts
+//   drop    - from release until the ball has landed
+// A missing file falls back to the next-closest song; no files means synth-only.
+const TRACKS = {
+  menu:    { url: 'assets/music/menu.mp3',    trim: 1.0,  order: ['menu', 'waiting', 'drop'] },
+  waiting: { url: 'assets/music/waiting.mp3', trim: 0.93, order: ['waiting', 'menu', 'drop'] },
+  drop:    { url: 'assets/music/drop.mp3',    trim: 0.85, order: ['drop', 'waiting', 'menu'] },
+};
+const MUSIC_LEVEL = 0.5, FADE = 0.12;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-let audioPrimed = false, musicStarted = false, mood = null, probesPending = 0;
-function probeMusic() {
-  probesPending = Object.keys(TRACKS).length;
+let audioPrimed = false, mood = null, musicBus = null;
+function setupMusic() {
+  if (BOT || musicBus || !AC) return;
+  musicBus = AC.createGain(); musicBus.gain.value = muted ? 0 : MUSIC_LEVEL; musicBus.connect(AC.destination);
   for (const k in TRACKS) {
-    const t = TRACKS[k];
-    fetch(t.url).then(r => r.ok ? r.arrayBuffer() : null).then(d => {
-      if (d && d.byteLength > 1000) t.data = d;
-    }).catch(() => {}).then(() => { probesPending--; if (audioPrimed) startMusic(); });
+    const t = TRACKS[k], el = new Audio();
+    el.loop = true; el.preload = 'auto'; el.setAttribute('playsinline', ''); el.src = t.url;
+    el.addEventListener('error', () => { t.failed = true; mood = null; updateMood(); });
+    t.el = el; t.gain = AC.createGain(); t.gain.gain.value = 0;
+    try { AC.createMediaElementSource(el).connect(t.gain); t.gain.connect(musicBus); } catch (e) { t.failed = true; }
+    t.el.play().catch(() => {});                       // inside the tap: unlocks this element for later play()
   }
+  setTimeout(() => { mood = null; updateMood(); }, 150);
 }
-function startMusic() {
-  if (!AC || musicStarted || probesPending > 0) return;
-  const ready = Object.values(TRACKS).filter(t => t.data);
-  if (!ready.length) return;
-  // wait until every track that exists is fetched (they probe in parallel), then start them together
-  musicStarted = true;
-  Promise.all(ready.map(t => AC.decodeAudioData(t.data.slice(0)).then(b => { t.buf = b; }, () => {}))).then(() => {
-    const at = AC.currentTime + 0.05;
-    for (const k in TRACKS) {
-      const t = TRACKS[k]; if (!t.buf) continue;
-      t.gain = AC.createGain(); t.gain.gain.value = 0; t.gain.connect(master);   // master gain doubles as the mute
-      t.src = AC.createBufferSource(); t.src.buffer = t.buf; t.src.loop = true;
-      t.src.connect(t.gain); t.src.start(at);
-    }
-    mood = null; updateMood();
-  });
+function wantedMood() {
+  if (mode === 'drop' || mode === 'landed') return 'drop';
+  if (mode === 'splash' || mode === 'menu' || mode === 'over') return 'menu';
+  return 'waiting';
 }
-function updateMood() {
-  const want = (mode === 'drop' || mode === 'landed') ? 'drop' : 'aim';
-  if (want === mood || !AC) return;
+function updateMood(force) {
+  if (!musicBus || !audioPrimed) return;
+  const want = (muted || document.hidden) ? null : wantedMood();
+  if (want === mood && !force) return;
   mood = want;
-  const active = TRACKS[want].gain ? want : (TRACKS[want === 'aim' ? 'drop' : 'aim'].gain ? (want === 'aim' ? 'drop' : 'aim') : null);
+  const active = want && TRACKS[want].order.find(k => !TRACKS[k].failed);
   for (const k in TRACKS) {
-    const t = TRACKS[k]; if (!t.gain) continue;
-    t.gain.gain.setTargetAtTime(k === active ? MUSIC_GAIN : 0, AC.currentTime, FADE);
+    const t = TRACKS[k]; if (t.failed) continue;
+    if (k === active) {
+      t.token = (t.token || 0) + 1;
+      if (t.el.paused) t.el.play().catch(() => {});
+      t.gain.gain.setTargetAtTime(MUSIC_LEVEL ? t.trim : 0, AC.currentTime, FADE);
+    } else {
+      t.gain.gain.setTargetAtTime(0, AC.currentTime, FADE);
+      const tok = t.token = (t.token || 0) + 1;
+      setTimeout(() => { if (t.token === tok && !t.el.paused) t.el.pause(); }, 700);   // keeps its place for next time
+    }
   }
 }
 function unlockAudio() {                      // call synchronously from a tap/click handler
@@ -167,12 +173,13 @@ function unlockAudio() {                      // call synchronously from a tap/c
     audioPrimed = true;
     try { const el = new Audio(SILENT_WAV); el.setAttribute('playsinline', ''); el.play().catch(() => {}); } catch (e) {}
     try { if (a) { const src = a.createBufferSource(); src.buffer = a.createBuffer(1, 1, 22050); src.connect(a.destination); src.start(0); } } catch (e) {}
+    setupMusic();
   }
-  startMusic();
 }
 document.addEventListener('visibilitychange', () => {       // no music while the app is in the background
   if (!AC) return;
   if (document.hidden) AC.suspend(); else AC.resume();
+  updateMood(true);
 });
 
 const PENT = [0, 2, 4, 7, 9];
@@ -303,6 +310,14 @@ function setupBall() {
   if (tier >= 4) unlock('fullsend');
   maxTier = Math.max(maxTier, tier); tierLog.push(tier);
   updateSide();
+}
+
+function enterMenu() {
+  unlockAudio();
+  mode = 'menu';
+  $('over').classList.add('hidden'); $('bank').classList.add('hidden');
+  $('splash').classList.remove('hidden'); $('tapGroup').classList.add('hidden'); $('menuGroup').classList.remove('hidden');
+  updateSide(); mood = null; updateMood();
 }
 
 function startGame() {
@@ -665,6 +680,7 @@ function updateSide() {
   $('sideScore').textContent = fmt(score); $('sideGames').textContent = games;
   const top = k => lb[k].length ? fmt(lb[k][0].score) : '—';
   $('bestSplash').textContent = 'SURVIVED ' + top('survived') + '  ·  BANKED ' + top('banked');
+  $('bestMenu').textContent = $('bestSplash').textContent;
   renderBoard($('lbSurvived'), 'survived', 5); renderBoard($('lbBanked'), 'banked', 5);
   const ol = $('log'); ol.innerHTML = '';
   log.forEach(e => {
@@ -686,25 +702,30 @@ function renderBoard(ol, kind, n, hi) {
 function setMute(m) {
   muted = m; store.set('muted', m); $('muteBtn').textContent = m ? 'SFX OFF' : 'SFX ON'; $('muteBtn').classList.toggle('off', m);
   if (master) master.gain.value = m ? 0 : 0.22;
+  if (musicBus) musicBus.gain.value = m ? 0 : MUSIC_LEVEL;
+  updateMood(true);
 }
 
 // ---------------------------------------------------------------- input
 function press() {
-  if (mode === 'splash') return startGame();
+  if (mode === 'splash') return enterMenu();
+  if (mode === 'menu') return startGame();
   if (mode === 'over' || mode === 'bank') return;
   drop();
 }
 window.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Enter') {
     e.preventDefault();
-    if (mode === 'over') return startGame();
+    if (mode === 'over' || mode === 'menu') return startGame();
     press();
   } else if (e.code === 'KeyM') setMute(!muted);
   else if (e.code === 'KeyB') doBank();
 });
 canvas.addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'aim') drop(); });
 $('dropBtn').addEventListener('click', e => { e.currentTarget.blur(); press(); });
-$('startBtn').addEventListener('click', startGame);
+$('startBtn').addEventListener('click', enterMenu);
+$('playBtn').addEventListener('click', startGame);
+$('menuBtn').addEventListener('click', enterMenu);
 $('againBtn').addEventListener('click', startGame);
 $('bankBtn').addEventListener('click', doBank);
 $('keepBtn').addEventListener('click', doKeep);
@@ -722,9 +743,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-probeMusic(); setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
+setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, loaded: Object.keys(TRACKS).filter(k => TRACKS[k].buf), gains: Object.fromEntries(Object.keys(TRACKS).filter(k => TRACKS[k].gain).map(k => [k, +TRACKS[k].gain.gain.value.toFixed(2)])), ctx: AC && AC.state }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();

@@ -11,11 +11,12 @@ Dev tips: add `?bot=1&speed=8&debug` to the URL to watch an auto-playing bot at 
 Font: Orbitron (SIL OFL, see `fonts/OFL-LICENSE.txt`).
 
 ## Music
-Two looping tracks, crossfaded by game state (no playlist):
+Three looping songs, streamed and crossfaded by game state (no playlist):
 
 | File | Plays when |
 |---|---|
-| `assets/music/aim.mp3` | title screen, ball sliding, bank/continue prompts, results |
-| `assets/music/drop.mp3` | the ball is in flight |
+| `assets/music/menu.mp3` | title menu and results screen |
+| `assets/music/waiting.mp3` | idle: ball sliding, bank/continue prompts |
+| `assets/music/drop.mp3` | from the drop until the ball has landed |
 
-Both run in sync and loop forever (gapless buffer loop). Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle. If only one file exists it plays everywhere; with neither the game stays on synthesized effects.
+Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle. Each song keeps its place while another plays. A missing file falls back to the nearest song; with none the game stays on synthesized effects.
