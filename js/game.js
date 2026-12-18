@@ -13,6 +13,8 @@ const RAIL_Y = 128, RAIL_MIN = 26, RAIL_MAX = W - 26;
 const SS_TOP = 772, SS_BOT = 928, NSLOT = 7, SLOT_W = W / NSLOT;   // slot bar as drawn on screen (always visible)
 let SLOT_TOP = SS_TOP, SLOT_BOT = SS_BOT;                           // where the slots sit in the world (moves down as boards grow)
 let camY = 0, camExtra = 0, boardRows = 14, userScrolled = false, dropPending = null, scrollHintSeen = false;                         // camera scroll, its max, and current row count
+let camX = 0, zoom = 1, zCap = 9;
+const ZMAX = Math.max(1, Math.min(2, +(new URLSearchParams(location.search).get('zoom') || 1.4)));   // follow-cam zoom while the ball is in flight
 const CAM_FOCUS = 400;                                              // screen height the camera tries to keep the ball at
 const BASE_PTS = 10;
 
@@ -273,7 +275,7 @@ function resize() {
   buildSprites(); buildBackground();
 }
 function pegSprite(color, r, glyph) {
-  const S = scale * dpr, pad = r * 3.2, size = Math.ceil((r + pad) * 2 * S);
+  const S = scale * dpr * ZMAX, pad = r * 3.2, size = Math.ceil((r + pad) * 2 * S);
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d'), m = size / 2;
   g.scale(S, S); g.translate(m / S, m / S);
@@ -294,7 +296,7 @@ function pegSprite(color, r, glyph) {
 function buildSprites() {
   sprites = {};
   for (const k in TYPES) sprites[k] = pegSprite(TYPES[k].color, k === 'normal' ? RP : RS, TYPES[k].glyph);
-  const S = scale * dpr, size = Math.ceil(RB * 6 * S);
+  const S = scale * dpr * ZMAX, size = Math.ceil(RB * 6 * S);
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d'); g.scale(S, S); g.translate(size / 2 / S, size / 2 / S);
   const glow = g.createRadialGradient(0, 0, 2, 0, 0, RB * 3);
@@ -403,7 +405,7 @@ function drop() {
   release(aimX);
 }
 function release(x) {
-  mode = 'drop';
+  mode = 'drop'; zCap = 9;
   if (tier >= 4) unlock('fullsend');           // earned by actually dropping the x4+ ball, not by aiming it
   ball = { x, y: RAIL_Y + 6, vx: rnd(-12, 12), vy: 40 };
   sfx.drop();
@@ -616,12 +618,19 @@ function floatText(x, y, text, color, life = 0.9, size = 16) { floats.push({ x, 
 function update(dt) {
   updateMood();
   // camera: follow the ball down, hold at the slots while it lands, glide back up for the next ball
-  let camT = 0;
-  if (mode === 'drop' && ball) camT = ball.y - CAM_FOCUS; else if (mode === 'landed') camT = camExtra;
+  let camT = 0, zT = 1, cxT = 0;
+  if (mode === 'drop' && ball) {                      // zoom in on the ball; pull back out before the slots so they line up
+    zCap = Math.min(zCap, 1 + (ZMAX - 1) * clamp((SLOT_TOP - 110 - ball.y) / 120, 0, 1)); zT = zCap;   // only ever zooms out during a drop
+    cxT = clamp(ball.x - W / (2 * zoom), 0, W - W / zoom);
+  }
+  zoom += (zT - zoom) * Math.min(1, dt * (zT < zoom ? 14 : 7));
+  camX += (cxT - camX) * Math.min(1, dt * (mode === 'drop' ? 9 : 12));
+  camX = clamp(camX, 0, W - W / zoom);
+  if (mode === 'drop' && ball) camT = ball.y - CAM_FOCUS / zoom; else if (mode === 'landed') camT = camExtra;
   else if (mode === 'aim' && userScrolled && !dropPending) camT = camY;        // player is looking around: hands off
   camT = clamp(camT, 0, camExtra);
   camY += (camT - camY) * Math.min(1, dt * (mode === 'drop' ? 10 : mode === 'landed' ? 6 : 14));
-  if (mode === 'drop' && ball) camY = clamp(camY, ball.y - 640, ball.y - 180);   // never lose the ball
+  if (mode === 'drop' && ball) camY = clamp(camY, ball.y - 640 / zoom, ball.y - 180 / zoom);   // never lose the ball
   camY = clamp(camY, 0, camExtra);
   for (const p of pegs) { p.flash = Math.max(0, p.flash - dt * 3.5); p.cd = Math.max(0, p.cd - dt); }
   if (shake > 0) shake = Math.max(0, shake - dt * 40);
@@ -678,7 +687,7 @@ function draw(time) {
   const S = scale * dpr;
   const sx = shake ? rnd(-shake, shake) * 0.3 : 0, sy = shake ? rnd(-shake, shake) * 0.3 : 0;
   const screenLayer = () => ctx.setTransform(S, 0, 0, S, sx * S, sy * S);
-  const worldLayer = () => ctx.setTransform(S, 0, 0, S, sx * S, (sy - camY) * S);
+  const worldLayer = () => ctx.setTransform(S * zoom, 0, 0, S * zoom, (sx - camX * zoom) * S, (sy - camY * zoom) * S);
 
   // ---- world layer, part 1: rail, aim guide, pegs (these scroll)
   worldLayer();
@@ -692,12 +701,12 @@ function draw(time) {
   }
   ctx.lineCap = 'round';
   for (const rp of ramps) {
-    const vy = rp.y1 - camY; if (vy < -60 || vy > H + 60) continue;
+    const vy = rp.y1 - camY; if (vy < -60 || vy > H / zoom + 60) continue;
     ctx.strokeStyle = '#52e3ff44'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(rp.x1, rp.y1); ctx.lineTo(rp.x2, rp.y2); ctx.stroke();
     ctx.strokeStyle = '#9bf0ff'; ctx.lineWidth = 2; ctx.stroke();
   }
   for (const p of pegs) {
-    const vy = p.y - camY; if (vy < -24 || vy > H + 24) continue;          // off-screen: skip
+    const vy = p.y - camY; if (vy < -24 || vy > H / zoom + 24) continue;          // off-screen: skip
     const spr = sprites[p.type];
     if (p.type !== 'normal') {
       const pulse = 0.5 + 0.5 * Math.sin(time / 260 + p.x);
@@ -775,7 +784,7 @@ function draw(time) {
   for (const f of floats) {
     ctx.globalAlpha = Math.min(1, f.life / f.max * 1.6);
     ctx.font = '900 ' + f.size + 'px Orbitron, sans-serif';
-    ctx.shadowColor = f.color; ctx.shadowBlur = 8; ctx.fillStyle = f.color; ctx.fillText(f.text, clamp(f.x, 60, W - 60), f.y);
+    ctx.shadowColor = f.color; ctx.shadowBlur = 8; ctx.fillStyle = f.color; ctx.fillText(f.text, clamp(f.x, camX + 60, camX + W / zoom - 60), f.y);
   }
   ctx.globalAlpha = 1; ctx.shadowBlur = 0;
 
@@ -924,6 +933,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, setSlots: v => { slotVals = v; }, setScore: v => { score = v; }, setAim: v => { aimX = v; }, doBank, doKeep, lb: () => lb, get state() { return { bankruptHit, aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, setSlots: v => { slotVals = v; }, setScore: v => { score = v; }, setAim: v => { aimX = v; }, doBank, doKeep, lb: () => lb, get state() { return { bankruptHit, aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camX, zoom, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
