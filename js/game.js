@@ -46,7 +46,7 @@ const ACH = {
   jackpot: { name: 'Jackpot — land the center slot' },
   fullsend:{ name: 'Full Send — drop a ×4 ball' },
   warp3:   { name: 'Warp Speed — 3 warps in one drop' },
-  survivor:{ name: 'Survivor — finish stage 5 in the green' },
+  survivor:{ name: 'Survivor — finish all 50 with stage 5 in the green' },
 };
 
 // ---------------------------------------------------------------- helpers
@@ -71,6 +71,8 @@ let ballNo = 0, score = 0, games = store.get('games', 0);
 let lb = store.get('lb', { banked: [], survived: [] });
 const BANKAT = parseInt(params.get('bankAt')) || 0; let botT = 0;
 let ach = store.get('ach', {});
+if (store.get('achv', 1) < 2) { delete ach.survivor; store.set('ach', ach); store.set('achv', 2); }   // Survivor's rule changed: one-time reset
+let stage5Start = null;
 let pendingBoost = 0, tier = 1, base = 0, baseShown = 0;
 let aimX = W / 2, aimDir = 1, ball = null, trail = [];
 let slotVals = [], slotAnim = 0, landedSlot = -1, landedTimer = 0;
@@ -328,6 +330,7 @@ function setupBall() {
   slotVals = others.slice(0, 3).concat([st.jackpot], others.slice(3));
   slotAnim = 0.45;
   pickSpecials(st);
+  if (ballNo === 4 * STAGE_LEN + 1) stage5Start = score;     // score going into stage 5
   tier = 1 + pendingBoost; pendingBoost = 0;
   base = 0; baseShown = 0; hitCount = 0; warpCount = 0; boostedThisDrop.clear();
   ball = null; trail = []; landedSlot = -1; dropT = 0; stuckT = 0;
@@ -348,7 +351,7 @@ function enterMenu() {
 
 function startGame() {
   unlockAudio();
-  score = 0; ballNo = 0; pendingBoost = 0; log = [];
+  score = 0; ballNo = 0; pendingBoost = 0; log = []; stage5Start = null;
   $('splash').classList.add('hidden'); $('over').classList.add('hidden'); $('bank').classList.add('hidden');
   setupBall();
 }
@@ -482,7 +485,7 @@ function doKeep() { if (mode !== 'bank') return; $('bank').classList.add('hidden
 function endGame(kind) {
   mode = 'over'; games++; store.set('games', games);
   if (score < 0) unlock('pegd');
-  if (kind === 'survived' && score > 0) unlock('survivor');
+  if (kind === 'survived' && stage5Start !== null && score > stage5Start) unlock('survivor');   // stage 5 was a net gain
   const list = lb[kind], entry = { score, balls: ballNo, t: Date.now() };
   list.push(entry); list.sort((a, b) => b.score - a.score);
   const pos = list.indexOf(entry) + 1; if (list.length > 10) list.length = 10;
@@ -774,6 +777,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
