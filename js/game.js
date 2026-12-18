@@ -402,7 +402,7 @@ function update(dt) {
   baseShown += (base - baseShown) * Math.min(1, dt * 14);
 
   if (mode === 'aim') {
-    const spd = Math.min(760, 240 * (1 + 0.3 * (tier - 1)));
+    const spd = 240 * (1 + 0.3 * (tier - 1));          // no cap: high tiers become a blur
     aimX += aimDir * spd * dt;
     if (aimX > RAIL_MAX) { aimX = RAIL_MAX; aimDir = -1; }
     if (aimX < RAIL_MIN) { aimX = RAIL_MIN; aimDir = 1; }
