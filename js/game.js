@@ -336,7 +336,6 @@ function setupBall() {
   ball = null; trail = []; landedSlot = -1; dropT = 0; stuckT = 0;
   aimX = rnd(RAIL_MIN + 40, RAIL_MAX - 40); aimDir = Math.random() < 0.5 ? -1 : 1;
   mode = 'aim';
-  if (tier >= 4) unlock('fullsend');
   maxTier = Math.max(maxTier, tier); tierLog.push(tier);
   updateSide();
 }
@@ -359,6 +358,7 @@ function startGame() {
 function drop() {
   if (mode !== 'aim') return;
   mode = 'drop';
+  if (tier >= 4) unlock('fullsend');           // earned by actually dropping the x4+ ball, not by aiming it
   ball = { x: aimX, y: RAIL_Y + 6, vx: rnd(-12, 12), vy: 40 };
   sfx.drop();
 }
