@@ -114,6 +114,34 @@ function tone(freq, dur = 0.12, type = 'sine', vol = 0.5, slideTo = 0, delay = 0
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
+// ---- iOS/Safari audio unlock + background music slot -------------------------
+// Safari only allows sound after a real tap, and plays WebAudio silently while the
+// ringer switch is off unless an HTML <audio> element has claimed the session first.
+// Drop a looping track at assets/music/theme.mp3 and it starts on the title-screen tap.
+const MUSIC_URL = 'assets/music/theme.mp3';
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let music = null, audioPrimed = false;
+function probeMusic() {
+  fetch(MUSIC_URL, { method: 'HEAD' }).then(r => {
+    if (!r.ok) return;
+    music = new Audio(MUSIC_URL); music.loop = true; music.preload = 'auto'; music.volume = 0.5; music.muted = muted;
+    if (mode !== 'splash' && mode !== 'over' && !muted) music.play().catch(() => {});
+  }).catch(() => {});
+}
+function unlockAudio() {                      // call synchronously from a tap/click handler
+  const a = audio();
+  if (!audioPrimed) {
+    audioPrimed = true;
+    try { const el = new Audio(SILENT_WAV); el.setAttribute('playsinline', ''); el.play().catch(() => {}); } catch (e) {}
+    try { if (a) { const src = a.createBufferSource(); src.buffer = a.createBuffer(1, 1, 22050); src.connect(a.destination); src.start(0); } } catch (e) {}
+  }
+  if (music && !muted && music.paused) music.play().catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (!music) return;
+  if (document.hidden) music.pause(); else if (!muted && mode !== 'splash') music.play().catch(() => {});
+});
+
 const PENT = [0, 2, 4, 7, 9];
 const note = i => 392 * Math.pow(2, (PENT[i % 5] + 12 * Math.floor(i / 5)) / 12);
 const sfx = {
@@ -245,7 +273,7 @@ function setupBall() {
 }
 
 function startGame() {
-  audio();
+  unlockAudio();
   score = 0; ballNo = 0; pendingBoost = 0; log = [];
   $('splash').classList.add('hidden'); $('over').classList.add('hidden'); $('bank').classList.add('hidden');
   setupBall();
@@ -624,6 +652,7 @@ function renderBoard(ol, kind, n, hi) {
 function setMute(m) {
   muted = m; store.set('muted', m); $('muteBtn').textContent = m ? 'SFX OFF' : 'SFX ON'; $('muteBtn').classList.toggle('off', m);
   if (master) master.gain.value = m ? 0 : 0.22;
+  if (music) { music.muted = m; if (!m && mode !== 'splash') music.play().catch(() => {}); }
 }
 
 // ---------------------------------------------------------------- input
@@ -646,7 +675,7 @@ $('startBtn').addEventListener('click', startGame);
 $('againBtn').addEventListener('click', startGame);
 $('bankBtn').addEventListener('click', doBank);
 $('keepBtn').addEventListener('click', doKeep);
-$('muteBtn').addEventListener('click', e => { e.currentTarget.blur(); setMute(!muted); audio(); });
+$('muteBtn').addEventListener('click', e => { e.currentTarget.blur(); unlockAudio(); setMute(!muted); });
 window.addEventListener('resize', resize);
 if (window.ResizeObserver) new ResizeObserver(resize).observe($('view'));
 
@@ -660,9 +689,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
+probeMusic(); setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => music && { paused: music.paused, muted: music.muted }, primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
