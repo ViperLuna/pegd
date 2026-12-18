@@ -48,7 +48,7 @@ const BANKRUPT_FROM = 45;               // from this ball on, one x0 slot become
 // What the Bank window announces. EVENTS are shown (highlighted) in the window before the ball they name;
 // HAZARDS are repeated as reminders in every later window once they are live.
 const EVENTS = [
-  { ball: 41, title: 'THE FINALE', danger: false, text: 'The Bank prompt now comes after every ball. Bank it, or risk the next one.' },
+  { ball: 41, title: 'THE FINALE', danger: false, text: 'In stage 5 the Bank prompt comes after every ball. Bank it now, or risk the next one.' },
   { ball: BANKRUPT_FROM, title: 'NEW: BANKRUPT SLOT', danger: true,
     text: 'One of the ×0 slots turns into BANKRUPT. Land it and your run ENDS: you leave with nothing. Bank now to keep your score.' },
 ];
