@@ -66,8 +66,10 @@ const SPEED = clamp(parseFloat(params.get('speed')) || 1, 1, 40);
 // ---------------------------------------------------------------- state
 const canvas = $('c'), ctx = canvas.getContext('2d');
 let scale = 1, dpr = 1, sprites = {};
-let mode = 'splash';                    // splash | aim | drop | landed | over
-let ballNo = 0, score = 0, best = store.get('best', 0), games = store.get('games', 0);
+let mode = 'splash';                    // splash | aim | drop | landed | bank | over
+let ballNo = 0, score = 0, games = store.get('games', 0);
+let lb = store.get('lb', { banked: [], survived: [] });
+const BANKAT = parseInt(params.get('bankAt')) || 0; let botT = 0;
 let ach = store.get('ach', {});
 let pendingBoost = 0, tier = 1, base = 0, baseShown = 0;
 let aimX = W / 2, aimDir = 1, ball = null, trail = [];
@@ -245,7 +247,7 @@ function setupBall() {
 function startGame() {
   audio();
   score = 0; ballNo = 0; pendingBoost = 0; log = [];
-  $('splash').classList.add('hidden'); $('over').classList.add('hidden');
+  $('splash').classList.add('hidden'); $('over').classList.add('hidden'); $('bank').classList.add('hidden');
   setupBall();
 }
 
@@ -354,21 +356,42 @@ function land() {
 }
 
 function afterLanding() {
-  if (ballNo >= TOTAL_BALLS) return endGame();
+  if (ballNo >= TOTAL_BALLS) return endGame('survived');
+  if (ballNo % STAGE_LEN === 0 || ballNo > 4 * STAGE_LEN) return showBank();   // every 10th, then every ball in the last stage
   setupBall();
 }
 
-function endGame() {
+function showBank() {
+  mode = 'bank';
+  const last = ballNo > 4 * STAGE_LEN, nextSt = STAGES[stageOf(ballNo + 1)];
+  $('bankScore').textContent = fmt(score); $('bankScore').classList.toggle('neg', score < 0);
+  $('bankTitle').textContent = last ? 'BANK IT?' : 'STAGE ' + (stageOf(ballNo) + 1) + ' CLEARED';
+  $('bankSub').textContent = last
+    ? 'Ball ' + ballNo + '/' + TOTAL_BALLS + ' — the −×2 slot is live. ' + (TOTAL_BALLS - ballNo) + ' left.'
+    : 'Next up: stage ' + (stageOf(ballNo + 1) + 1) + ' — ' + nextSt.name;
+  $('bankBtn').textContent = 'BANK ' + fmt(score);
+  $('bank').classList.remove('hidden'); updateSide();
+}
+function doBank() { if (mode !== 'bank') return; $('bank').classList.add('hidden'); endGame('banked'); }
+function doKeep() { if (mode !== 'bank') return; $('bank').classList.add('hidden'); setupBall(); }
+
+function endGame(kind) {
   mode = 'over'; games++; store.set('games', games);
-  const isBest = score > best;
-  if (isBest) { best = score; store.set('best', best); }
   if (score < 0) unlock('pegd');
-  if (score > 0) unlock('survivor');   // ended on the board's last stage in the green
+  if (kind === 'survived' && score > 0) unlock('survivor');
+  const list = lb[kind], entry = { score, balls: ballNo, t: Date.now() };
+  list.push(entry); list.sort((a, b) => b.score - a.score);
+  const pos = list.indexOf(entry) + 1; if (list.length > 10) list.length = 10;
+  store.set('lb', lb);
   let rank = RANKS[0][1];
   for (const [min, name] of RANKS) if (score >= min) rank = name;
+  $('endKind').textContent = kind === 'banked' ? 'BANKED AT BALL ' + ballNo : 'SURVIVED ALL ' + TOTAL_BALLS;
   const fs = $('finalScore'); fs.textContent = fmt(score); fs.classList.toggle('neg', score < 0);
   $('rank').textContent = rank;
-  $('newBest').classList.toggle('hidden', !(isBest && score > 0));
+  $('boardPos').textContent = pos <= 10 ? '#' + pos + ' on the ' + (kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
+  $('newBest').classList.toggle('hidden', !(pos === 1 && score > 0));
+  renderBoard($('overSurvived'), 'survived', 3, kind === 'survived' ? entry : null);
+  renderBoard($('overBanked'), 'banked', 3, kind === 'banked' ? entry : null);
   renderAch($('achList'));
   $('over').classList.remove('hidden');
   updateSide();
@@ -407,6 +430,8 @@ function update(dt) {
     if (aimX > RAIL_MAX) { aimX = RAIL_MAX; aimDir = -1; }
     if (aimX < RAIL_MIN) { aimX = RAIL_MIN; aimDir = 1; }
     if (BOT) { dropT += dt; if (dropT > 0.15 + Math.random() * 0.4) drop(); }
+  } else if (mode === 'bank') {
+    if (BOT) { botT += dt; if (botT > 0.2) { botT = 0; ballNo === BANKAT ? doBank() : doKeep(); } }
   } else if (mode === 'drop' || mode === 'landed') {
     const steps = Math.ceil(dt / (1 / 240)), h = dt / steps;
     for (let i = 0; i < steps; i++) physicsStep(h);
@@ -575,12 +600,24 @@ function renderAch(ul) {
   for (const id in ACH) { const li = document.createElement('li'); li.textContent = ACH[id].name; if (ach[id]) li.className = 'got'; ul.appendChild(li); }
 }
 function updateSide() {
-  $('sideScore').textContent = fmt(score); $('sideBest').textContent = fmt(best); $('sideGames').textContent = games;
-  $('bestSplash').textContent = fmt(best);
+  $('sideScore').textContent = fmt(score); $('sideGames').textContent = games;
+  const top = k => lb[k].length ? fmt(lb[k][0].score) : '—';
+  $('bestSplash').textContent = 'SURVIVED ' + top('survived') + '  ·  BANKED ' + top('banked');
+  renderBoard($('lbSurvived'), 'survived', 5); renderBoard($('lbBanked'), 'banked', 5);
   const ol = $('log'); ol.innerHTML = '';
   log.forEach(e => {
     const li = document.createElement('li');
     li.innerHTML = '<span>#' + e.n + ' ' + fmt(e.base) + ' ' + fmtMult(e.m) + '</span><span class="' + (e.result < 0 ? 'neg' : 'pos') + '">' + fmt(e.result) + '</span>';
+    ol.appendChild(li);
+  });
+}
+function renderBoard(ol, kind, n, hi) {
+  if (!ol) return; ol.innerHTML = '';
+  const list = lb[kind];
+  if (!list.length) { ol.innerHTML = '<li class="muted"><span>no runs yet</span></li>'; return; }
+  list.slice(0, n).forEach((e, i) => {
+    const li = document.createElement('li'); if (e === hi || (hi && e.t === hi.t)) li.className = 'me';
+    li.innerHTML = '<span>#' + (i + 1) + (kind === 'banked' ? ' · ball ' + e.balls : '') + '</span><span class="' + (e.score < 0 ? 'neg' : 'pos') + '">' + fmt(e.score) + '</span>';
     ol.appendChild(li);
   });
 }
@@ -592,7 +629,7 @@ function setMute(m) {
 // ---------------------------------------------------------------- input
 function press() {
   if (mode === 'splash') return startGame();
-  if (mode === 'over') return;
+  if (mode === 'over' || mode === 'bank') return;
   drop();
 }
 window.addEventListener('keydown', e => {
@@ -601,11 +638,14 @@ window.addEventListener('keydown', e => {
     if (mode === 'over') return startGame();
     press();
   } else if (e.code === 'KeyM') setMute(!muted);
+  else if (e.code === 'KeyB') doBank();
 });
 canvas.addEventListener('pointerdown', e => { e.preventDefault(); if (mode === 'aim') drop(); });
 $('dropBtn').addEventListener('click', e => { e.currentTarget.blur(); press(); });
 $('startBtn').addEventListener('click', startGame);
 $('againBtn').addEventListener('click', startGame);
+$('bankBtn').addEventListener('click', doBank);
+$('keepBtn').addEventListener('click', doKeep);
 $('muteBtn').addEventListener('click', e => { e.currentTarget.blur(); setMute(!muted); audio(); });
 window.addEventListener('resize', resize);
 if (window.ResizeObserver) new ResizeObserver(resize).observe($('view'));
@@ -623,6 +663,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();

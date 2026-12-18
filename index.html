@@ -44,24 +44,39 @@
       <div class="scrim"></div>
       <div class="splash-ui">
         <button id="startBtn" type="button">TAP TO START</button>
-        <p class="ver">build 0.6</p>
-        <p class="best">BEST <span id="bestSplash">0</span></p>
+        <p class="ver">build 0.7</p>
+        <p class="best">BEST &nbsp;<span id="bestSplash">—</span></p>
         <ul class="how">
           <li>Ball slides back and forth. <b>Tap / space to drop.</b></li>
           <li>Pegs build the ball's <b>base</b>. The slot it lands in <b>multiplies</b> it.</li>
-          <li>50 balls. It gets meaner every 10. <b>Don't get peg'd.</b></li>
+          <li>50 balls. It gets meaner every 10. <b>Bank it or survive it.</b></li>
         </ul>
       </div>
     </section>
 
     <section id="over" class="overlay hidden">
       <div class="over-card">
-        <p class="kicker">FINAL SCORE</p>
+        <p class="kicker" id="endKind">FINAL SCORE</p>
         <h1 id="finalScore">0</h1>
         <h2 id="rank">ROOKIE</h2>
-        <p id="newBest" class="newbest hidden">NEW BEST</p>
+        <p id="newBest" class="newbest hidden">NEW #1</p>
+        <p id="boardPos" class="muted boardpos"></p>
+        <div class="boards"><div><h3>SURVIVED</h3><ol id="overSurvived" class="log"></ol></div><div><h3>BANKED</h3><ol id="overBanked" class="log"></ol></div></div>
         <ul id="achList" class="achlist"></ul>
         <button id="againBtn" type="button">PLAY AGAIN</button>
+      </div>
+    </section>
+
+    <section id="bank" class="overlay hidden">
+      <div class="over-card">
+        <p class="kicker" id="bankTitle">BANK IT?</p>
+        <h1 id="bankScore">0</h1>
+        <p id="bankSub" class="banksub"></p>
+        <div class="bankbtns">
+          <button id="bankBtn" type="button">BANK</button>
+          <button id="keepBtn" type="button" class="ghost">KEEP GOING</button>
+        </div>
+        <p class="muted hint">B to bank</p>
       </div>
     </section>
 
@@ -71,7 +86,9 @@
   <aside id="right" class="panel">
     <h2>Run</h2>
     <p class="big"><span id="sideScore">0</span></p>
-    <p class="muted">Best <span id="sideBest">0</span> &middot; Games <span id="sideGames">0</span></p>
+    <p class="muted">Games <span id="sideGames">0</span></p>
+    <h2>Survived board</h2><ol id="lbSurvived" class="log"></ol>
+    <h2>Banked board</h2><ol id="lbBanked" class="log"></ol>
     <h2>Last drops</h2>
     <ol id="log" class="log"></ol>
     <h2>Achievements</h2>

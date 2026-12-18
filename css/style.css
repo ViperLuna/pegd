@@ -61,3 +61,19 @@ button small{font-size:10px;opacity:.6;margin-left:6px;letter-spacing:.1em}
 .log .neg{color:var(--bad)}.log .pos{color:var(--cy2)}
 @media (min-width:1000px){.panel{display:block}#left{text-align:left}}
 .ver{margin:10px 0 0;color:#3f7088;font-size:10px;letter-spacing:.2em}
+
+#bank{background:#010f22d9;backdrop-filter:blur(3px)}
+#bank h1{margin:6px 0;font-size:clamp(40px,12vw,64px);font-weight:900;color:var(--gold);text-shadow:0 0 24px var(--gold)}
+#bank h1.neg{color:var(--bad);text-shadow:0 0 24px var(--bad)}
+.banksub{margin:0 0 18px;color:#a7d5e6;font-size:12px;line-height:1.6;font-weight:700}
+.bankbtns{display:flex;flex-direction:column;gap:12px}
+.bankbtns button{font-size:18px;padding:16px}
+#bankBtn{background:linear-gradient(180deg,#ffe98a,var(--gold));box-shadow:0 0 18px #ffd23f88,inset 0 -3px 0 #c9971a}
+button.ghost{background:#0b2d4d;color:var(--cy2);box-shadow:inset 0 0 0 1px #1a5a7a}
+.hint{font-size:10px;letter-spacing:.2em;margin-top:12px}
+.boardpos{margin:0 0 6px;letter-spacing:.14em;font-size:11px}
+.boards{display:flex;gap:18px;justify-content:center;margin:8px 0 14px;font-size:11px}
+.boards>div{flex:1;max-width:180px}
+.boards h3{margin:0 0 6px;font-size:10px;letter-spacing:.25em;color:var(--cy)}
+.log li.me{color:var(--gold)}
+.muted{color:var(--mute)}
