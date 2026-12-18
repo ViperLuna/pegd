@@ -114,35 +114,52 @@ function tone(freq, dur = 0.12, type = 'sine', vol = 0.5, slideTo = 0, delay = 0
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
-// ---- iOS/Safari audio unlock + background music loop --------------------------
+// ---- iOS/Safari audio unlock + two-track music ----------------------------------
 // Safari only allows sound after a real tap, and plays WebAudio silently while the
 // ringer switch is off unless an HTML <audio> element has claimed the session first.
-// One track, looped forever: assets/music/theme.mp3. It is decoded into a buffer and
-// looped gaplessly through WebAudio; if a device cannot decode it, a plain looping
-// <audio> element takes over. No playlist, by design.
-const MUSIC_URL = 'assets/music/theme.mp3';
+// Two looping tracks run in sync and are crossfaded by game state:
+//   aim.mp3  - title, ball sliding, bank prompts, results (decisions)
+//   drop.mp3 - the ball in flight
+// If only one file exists it plays everywhere; if neither, the game is synth-only.
+const TRACKS = { aim: { url: 'assets/music/aim.mp3' }, drop: { url: 'assets/music/drop.mp3' } };
+const MUSIC_GAIN = 1.6, FADE = 0.09;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-let musicData = null, musicBuf = null, musicSrc = null, musicEl = null, musicVia = null, audioPrimed = false;
+let audioPrimed = false, musicStarted = false, mood = null, probesPending = 0;
 function probeMusic() {
-  fetch(MUSIC_URL).then(r => r.ok ? r.arrayBuffer() : null).then(d => { if (d && d.byteLength > 1000) { musicData = d; if (AC && audioPrimed) startMusic(); } }).catch(() => {});
+  probesPending = Object.keys(TRACKS).length;
+  for (const k in TRACKS) {
+    const t = TRACKS[k];
+    fetch(t.url).then(r => r.ok ? r.arrayBuffer() : null).then(d => {
+      if (d && d.byteLength > 1000) t.data = d;
+    }).catch(() => {}).then(() => { probesPending--; if (audioPrimed) startMusic(); });
+  }
 }
 function startMusic() {
-  if (musicSrc || (musicEl && !musicEl.paused) || !musicData || !AC) return;
-  if (musicBuf) return playBuffer();
-  AC.decodeAudioData(musicData.slice(0)).then(buf => { musicBuf = buf; playBuffer(); }, playElement);
+  if (!AC || musicStarted || probesPending > 0) return;
+  const ready = Object.values(TRACKS).filter(t => t.data);
+  if (!ready.length) return;
+  // wait until every track that exists is fetched (they probe in parallel), then start them together
+  musicStarted = true;
+  Promise.all(ready.map(t => AC.decodeAudioData(t.data.slice(0)).then(b => { t.buf = b; }, () => {}))).then(() => {
+    const at = AC.currentTime + 0.05;
+    for (const k in TRACKS) {
+      const t = TRACKS[k]; if (!t.buf) continue;
+      t.gain = AC.createGain(); t.gain.gain.value = 0; t.gain.connect(master);   // master gain doubles as the mute
+      t.src = AC.createBufferSource(); t.src.buffer = t.buf; t.src.loop = true;
+      t.src.connect(t.gain); t.src.start(at);
+    }
+    mood = null; updateMood();
+  });
 }
-function playBuffer() {
-  if (musicSrc) return;
-  const g = AC.createGain(); g.gain.value = 1.6; g.connect(master);   // master gain doubles as the SFX/music mute
-  musicSrc = AC.createBufferSource(); musicSrc.buffer = musicBuf; musicSrc.loop = true;
-  musicSrc.connect(g); musicSrc.start(0); musicVia = 'buffer';
-}
-function playElement() {                       // fallback if the file can't be decoded to a buffer
-  if (!musicEl) {
-    const url = URL.createObjectURL(new Blob([musicData]));
-    musicEl = new Audio(url); musicEl.loop = true; musicEl.volume = 0.5; musicEl.muted = muted;
+function updateMood() {
+  const want = (mode === 'drop' || mode === 'landed') ? 'drop' : 'aim';
+  if (want === mood || !AC) return;
+  mood = want;
+  const active = TRACKS[want].gain ? want : (TRACKS[want === 'aim' ? 'drop' : 'aim'].gain ? (want === 'aim' ? 'drop' : 'aim') : null);
+  for (const k in TRACKS) {
+    const t = TRACKS[k]; if (!t.gain) continue;
+    t.gain.gain.setTargetAtTime(k === active ? MUSIC_GAIN : 0, AC.currentTime, FADE);
   }
-  musicVia = 'element'; musicEl.play().catch(() => {});
 }
 function unlockAudio() {                      // call synchronously from a tap/click handler
   const a = audio();
@@ -155,8 +172,7 @@ function unlockAudio() {                      // call synchronously from a tap/c
 }
 document.addEventListener('visibilitychange', () => {       // no music while the app is in the background
   if (!AC) return;
-  if (document.hidden) { AC.suspend(); if (musicEl) musicEl.pause(); }
-  else { AC.resume(); if (musicEl && !muted && mode !== 'splash') musicEl.play().catch(() => {}); }
+  if (document.hidden) AC.suspend(); else AC.resume();
 });
 
 const PENT = [0, 2, 4, 7, 9];
@@ -463,6 +479,7 @@ function floatText(x, y, text, color, life = 0.9, size = 16) { floats.push({ x, 
 
 // ---------------------------------------------------------------- update
 function update(dt) {
+  updateMood();
   for (const p of pegs) { p.flash = Math.max(0, p.flash - dt * 3.5); p.cd = Math.max(0, p.cd - dt); }
   if (shake > 0) shake = Math.max(0, shake - dt * 40);
   if (banner.t > 0) banner.t -= dt;
@@ -669,7 +686,6 @@ function renderBoard(ol, kind, n, hi) {
 function setMute(m) {
   muted = m; store.set('muted', m); $('muteBtn').textContent = m ? 'SFX OFF' : 'SFX ON'; $('muteBtn').classList.toggle('off', m);
   if (master) master.gain.value = m ? 0 : 0.22;
-  if (musicEl) { musicEl.muted = m; if (!m && mode !== 'splash') musicEl.play().catch(() => {}); }
 }
 
 // ---------------------------------------------------------------- input
@@ -709,6 +725,6 @@ function frame(now) {
 probeMusic(); setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => musicData && { via: musicVia, loop: musicSrc ? musicSrc.loop : musicEl ? musicEl.loop : null, state: AC && AC.state }, primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, loaded: Object.keys(TRACKS).filter(k => TRACKS[k].buf), gains: Object.fromEntries(Object.keys(TRACKS).filter(k => TRACKS[k].gain).map(k => [k, +TRACKS[k].gain.gain.value.toFixed(2)])), ctx: AC && AC.state }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
