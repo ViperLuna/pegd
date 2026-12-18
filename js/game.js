@@ -19,6 +19,9 @@ const BASE_PTS = 10;
 
 // FOLLOW-CAM ZOOM: 1 = no zoom, 1.4 = default, bigger = closer (max 2). Try it live without editing: add ?zoom=1.6 to the URL.
 const ZOOM = 1.4;
+
+// BALL PACE: 1 = original speed, 0.85 = a touch slower. Same physics and same paths, only the clock runs slower. Try ?pace=0.8 in the URL.
+const PACE = Math.max(0.4, Math.min(1.5, +(new URLSearchParams(location.search).get('pace') || 0.85)));
 const ZMAX = Math.max(1, Math.min(2, +(new URLSearchParams(location.search).get('zoom') || ZOOM)));
 
 const STAGES = [
@@ -652,7 +655,7 @@ function update(dt) {
   } else if (mode === 'bank') {
     if (BOT) { botT += dt; if (botT > 0.2) { botT = 0; ballNo === BANKAT ? doBank() : doKeep(); } }
   } else if (mode === 'drop' || mode === 'landed') {
-    const steps = Math.ceil(dt / (1 / 240)), h = dt / steps;
+    const pdt = dt * (mode === 'drop' ? PACE : 1), steps = Math.ceil(pdt / (1 / 240)), h = pdt / steps;   // same physics, just played slower
     for (let i = 0; i < steps; i++) physicsStep(h);
     if (mode === 'drop') {
       // anti-stuck: if the ball barely moved for ~0.5s, shove it away from the nearest wall
