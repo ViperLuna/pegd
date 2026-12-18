@@ -106,11 +106,11 @@ let hitCount = 0, warpCount = 0, boostedThisDrop = new Set();
 let bankruptHit = false, tierLog = [], maxTier = 1, stuckEvents = 0, stuckX = 0, stuckY = 0, log = [], shake = 0, banner = { t: 0, text: '', sub: '' }, stuckT = 0, dropT = 0;
 const particles = [], floats = [];
 const pegs = [];
-const dividers = [];
+const dividers = [], ramps = [];
 
 // board geometry
 function buildBoard(rows) {
-  boardRows = rows; pegs.length = 0; dividers.length = 0;
+  boardRows = rows; pegs.length = 0; dividers.length = 0; ramps.length = 0;
   for (let r = 0; r < rows; r++) {
     const y = 196 + r * 40, even = r % 2 === 0;
     const n = even ? 11 : 10, x0 = even ? 25 : 50;
@@ -118,6 +118,11 @@ function buildBoard(rows) {
       if (even && (i === 0 || i === n - 1)) continue;   // no wall-wedge gaps narrower than the ball
       pegs.push({ x: x0 + i * 50, y, type: 'normal', flash: 0, cd: 0, pair: -1, spent: false, r: RP });
     }
+  }
+  // side deflectors: every 4th row a diagonal runs from the top of the edge peg up to the wall, alternating sides
+  for (let r = 3, k = 0; r < rows - 1; r += 4, k++) {
+    const y = 196 + r * 40 - RP, left = k % 2 === 0;
+    ramps.push(left ? { x1: 50, y1: y, x2: 0, y2: y - 40 } : { x1: W - 50, y1: y, x2: W, y2: y - 40 });
   }
   SLOT_TOP = 196 + (rows - 1) * 40 + 56; SLOT_BOT = SLOT_TOP + (SS_BOT - SS_TOP);
   camExtra = SLOT_TOP - SS_TOP;
@@ -472,6 +477,11 @@ function physicsStep(dt) {
       const h = collide(ball, p.x, p.y, p.type === 'normal' ? RP : RS, REST);
       if (h && h.speed > 70) pegHit(p, h.nx, h.ny, h.speed);
     }
+    for (const rp of ramps) {
+      if (Math.abs(rp.y1 - 20 - ball.y) > 60) continue;
+      const ex = rp.x2 - rp.x1, ey = rp.y2 - rp.y1, t = clamp(((ball.x - rp.x1) * ex + (ball.y - rp.y1) * ey) / (ex * ex + ey * ey), 0, 1);
+      collide(ball, rp.x1 + ex * t, rp.y1 + ey * t, 0, 0.45);
+    }
     if (ball.y > SLOT_TOP - 30) {
       for (const d of dividers) {
         const cy = clamp(ball.y, d.y1, d.y2);
@@ -677,6 +687,12 @@ function draw(time) {
   if (mode === 'aim') {
     ctx.save(); ctx.setLineDash([3, 9]); ctx.strokeStyle = '#9bf0ff44'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(aimX, RAIL_Y + 14); ctx.lineTo(aimX, SLOT_TOP); ctx.stroke(); ctx.restore();
+  }
+  ctx.lineCap = 'round';
+  for (const rp of ramps) {
+    const vy = rp.y1 - camY; if (vy < -60 || vy > H + 60) continue;
+    ctx.strokeStyle = '#52e3ff44'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(rp.x1, rp.y1); ctx.lineTo(rp.x2, rp.y2); ctx.stroke();
+    ctx.strokeStyle = '#9bf0ff'; ctx.lineWidth = 2; ctx.stroke();
   }
   for (const p of pegs) {
     const vy = p.y - camY; if (vy < -24 || vy > H + 24) continue;          // off-screen: skip
@@ -906,6 +922,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, setSlots: v => { slotVals = v; }, setScore: v => { score = v; }, doBank, doKeep, lb: () => lb, get state() { return { bankruptHit, aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, setSlots: v => { slotVals = v; }, setScore: v => { score = v; }, setAim: v => { aimX = v; }, doBank, doKeep, lb: () => lb, get state() { return { bankruptHit, aimX: +aimX.toFixed(1), ballX: ball ? +ball.x.toFixed(1) : null, dropPending: !!dropPending, userScrolled, boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
