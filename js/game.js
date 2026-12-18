@@ -197,7 +197,7 @@ function stageOf(n) { return Math.min(STAGES.length - 1, Math.floor((n - 1) / ST
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 function pickSpecials(st) {
-  pegs.forEach(p => { p.type = 'normal'; p.pair = -1; p.cd = 0; });
+  pegs.forEach(p => { p.type = 'normal'; p.pair = -1; p.cd = 0; p.spent = false; });
   const pool = pegs.filter(p => p.y > 230 && p.y < 700);
   const chosen = [];
   const free = (p, d) => chosen.every(c => Math.hypot(c.x - p.x, c.y - p.y) > d);
@@ -270,6 +270,8 @@ function pegHit(p, nx, ny, speed) {
       sfx.boost(); break;
     case 'warp': if (p.cd <= 0) doWarp(p); break;
     case 'dud':
+      if (p.spent) { sfx.hit(); break; }                // already fired this drop: acts like a plain peg
+      p.spent = true;
       base = Math.round(base / 2); pts = 0; sfx.bad(); burst(p.x, p.y, t.color, 10);
       floatText(p.x, p.y - 14, '½ BASE', t.color); break;
     case 'sub':
@@ -477,7 +479,7 @@ function draw(time) {
     const spr = sprites[p.type];
     if (p.type !== 'normal') {
       const pulse = 0.5 + 0.5 * Math.sin(time / 260 + p.x);
-      ctx.globalAlpha = 0.5 + 0.5 * pulse; drawSprite(spr, p.x, p.y); ctx.globalAlpha = 1;
+      ctx.globalAlpha = p.spent ? 0.28 : 0.5 + 0.5 * pulse; drawSprite(spr, p.x, p.y); ctx.globalAlpha = 1;
     } else drawSprite(spr, p.x, p.y);
     if (p.flash > 0) {
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = p.flash;
