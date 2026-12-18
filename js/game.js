@@ -127,7 +127,10 @@ const TRACKS = {
   waiting: { url: 'assets/music/waiting.mp3', trim: 0.93, order: ['waiting', 'menu', 'drop'] },
   drop:    { url: 'assets/music/drop.mp3',    trim: 0.85, order: ['drop', 'waiting', 'menu'] },
 };
-const MUSIC_LEVEL = 0.5, FADE = 0.12;
+// Landing stingers: one-shots that cut the song instantly, then hand back to the current mood.
+const STINGERS = { bad: 'assets/sfx/land-bad.wav', good: 'assets/sfx/land-good.wav', jackpot: 'assets/sfx/land-jackpot.wav', zero: 'assets/sfx/land-zero.wav' };
+const stingerBuf = {}; let stingerActive = false, lastStinger = null;
+const MUSIC_LEVEL = 0.5, FADE = 0.12, CUT = 0.02;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 let audioPrimed = false, mood = null, musicBus = null;
 function setupMusic() {
@@ -141,9 +144,26 @@ function setupMusic() {
     try { AC.createMediaElementSource(el).connect(t.gain); t.gain.connect(musicBus); } catch (e) { t.failed = true; }
     t.el.play().catch(() => {});                       // inside the tap: unlocks this element for later play()
   }
+  for (const k in STINGERS) {                     // decode ahead so the stinger can fire with zero delay
+    fetch(STINGERS[k]).then(r => r.ok ? r.arrayBuffer() : null)
+      .then(d => d && AC.decodeAudioData(d)).then(b => { if (b) stingerBuf[k] = b; }).catch(() => {});
+  }
   setTimeout(() => { mood = null; updateMood(); }, 150);
 }
+function playStinger(kind) {                      // returns false if unavailable, so the caller can fall back to synth
+  if (!musicBus || !stingerBuf[kind] || muted) return false;
+  const src = AC.createBufferSource(); src.buffer = stingerBuf[kind]; src.connect(musicBus);
+  stingerActive = true; lastStinger = kind;
+  src.onended = () => {
+    stingerActive = false;
+    if (mode === 'landed') afterLanding();     // the stinger finishing is what releases the next ball / bank prompt
+    updateMood(true);                          // then back to whatever the game state calls for (Waiting)
+  };
+  src.start(0); updateMood(true);
+  return true;
+}
 function wantedMood() {
+  if (stingerActive) return 'stinger';
   if (mode === 'drop' || mode === 'landed') return 'drop';
   if (mode === 'splash' || mode === 'menu' || mode === 'over') return 'menu';
   return 'waiting';
@@ -153,15 +173,16 @@ function updateMood(force) {
   const want = (muted || document.hidden) ? null : wantedMood();
   if (want === mood && !force) return;
   mood = want;
-  const active = want && TRACKS[want].order.find(k => !TRACKS[k].failed);
+  const active = want && TRACKS[want] && TRACKS[want].order.find(k => !TRACKS[k].failed);
+  const tc = want === 'stinger' ? CUT : FADE;                 // stingers cut the song almost instantly
   for (const k in TRACKS) {
     const t = TRACKS[k]; if (t.failed) continue;
     if (k === active) {
       t.token = (t.token || 0) + 1;
       if (t.el.paused) t.el.play().catch(() => {});
-      t.gain.gain.setTargetAtTime(MUSIC_LEVEL ? t.trim : 0, AC.currentTime, FADE);
+      t.gain.gain.setTargetAtTime(t.trim, AC.currentTime, tc);
     } else {
-      t.gain.gain.setTargetAtTime(0, AC.currentTime, FADE);
+      t.gain.gain.setTargetAtTime(0, AC.currentTime, tc);
       const tok = t.token = (t.token || 0) + 1;
       setTimeout(() => { if (t.token === tok && !t.el.paused) t.el.pause(); }, 700);   // keeps its place for next time
     }
@@ -425,7 +446,9 @@ function land() {
   floatText(cx, SLOT_TOP - 20, (result >= 0 ? '+' : '−') + fmt(Math.abs(result)), result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#9bf0ff', 1.4, 30);
   burst(cx, SLOT_TOP + 30, result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#52e3ff', 26);
   shake = result < 0 || m >= 5 ? 14 : 6;
-  if (m < 0) sfx.nope(); else if (m === 0 || m < 1) sfx.meh(); else sfx.good(m);
+  const kind = slot === 3 ? 'jackpot' : (m < 0 || (m > 0 && m < 1)) ? 'bad' : m === 0 ? 'zero' : 'good';
+  if (playStinger(kind)) landedTimer = stingerBuf[kind].duration + 1.5;      // safety net only; normally released by onended
+  else if (m < 0) sfx.nope(); else if (m === 0 || m < 1) sfx.meh(); else sfx.good(m);
   if (slot === 3) unlock('jackpot');
   log.unshift({ n: ballNo, base, m, result }); if (log.length > 10) log.pop();
   updateSide();
@@ -746,6 +769,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();
