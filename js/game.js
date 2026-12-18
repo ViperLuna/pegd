@@ -17,15 +17,15 @@ const CAM_FOCUS = 400;                                              // screen he
 const BASE_PTS = 10;
 
 const STAGES = [
-  { name: 'WARM-UP',       jackpot: 5,  slots: [1, 1, 1.5, 2, 2, 3],
+  { name: 'WARM-UP',       pegx: 1, jackpot: 5,  slots: [1, 1, 1.5, 2, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 1, warp: 2 } },
-  { name: 'GETTING SPICY', jackpot: 6,  slots: [0.5, 1, 1.5, 2, 2, 3],
+  { name: 'GETTING SPICY', pegx: 1.5, jackpot: 6,  slots: [0.5, 1, 1.5, 2, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 2, warp: 2 } },
-  { name: 'DEAD ZONES',    jackpot: 7,  slots: [0, 0.5, 0.5, 1, 2, 3],
+  { name: 'DEAD ZONES',    pegx: 2, jackpot: 7,  slots: [0, 0.5, 0.5, 1, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 1, warp: 2, dud: 2 } },
-  { name: 'NO MERCY',      jackpot: 8,  slots: [0, 0, 0.5, 1, 2, 3],
+  { name: 'NO MERCY',      pegx: 5, jackpot: 8,  slots: [0, 0, 0.5, 1, 2, 3],
     mix: { bumper: 2, gold: 1, boost: 1, warp: 4, dud: 3 } },
-  { name: "PEG'D",         jackpot: 10, slots: [0, 0, -2, 1, 2, 3],
+  { name: "PEG'D",         pegx: 10, jackpot: 10, slots: [0, 0, -2, 1, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 1, warp: 2, dud: 2, sub: 2 } },
 ];
 
@@ -412,7 +412,8 @@ function release(x) {
 function pegHit(p, nx, ny, speed) {
   const t = TYPES[p.type];
   p.flash = 1; hitCount++;
-  let pts = t.pts * tier;
+  const px = STAGES[stageOf(ballNo)].pegx;          // peg values scale up each stage
+  let pts = t.pts * px * tier;
   switch (p.type) {
     case 'bumper': ball.vx += nx * 650; ball.vy += ny * 650; sfx.bumper(); burst(p.x, p.y, t.color, 12); break;
     case 'gold': sfx.gold(); burst(p.x, p.y, t.color, 14); floatText(p.x, p.y - 14, '+' + pts, t.color); break;
@@ -430,7 +431,7 @@ function pegHit(p, nx, ny, speed) {
       base = Math.round(base / 2); pts = 0; sfx.bad(); burst(p.x, p.y, t.color, 10);
       floatText(p.x, p.y - 14, '½ BASE', t.color); break;
     case 'sub':
-      pts = -50 * tier; sfx.bad(); burst(p.x, p.y, t.color, 12);
+      pts = -50 * px * tier; sfx.bad(); burst(p.x, p.y, t.color, 12);
       floatText(p.x, p.y - 14, '−' + Math.abs(pts), t.color); break;
     default: sfx.hit();
   }
@@ -525,6 +526,7 @@ function afterLanding() {
 function stageChanges(si) {                  // auto-generated from the stage data, so it never goes stale when we retune
   const a = STAGES[si - 1], b = STAGES[si], out = [];
   if (ROW_GAIN > 0) out.push('Board grows to ' + (BASE_ROWS + ROW_GAIN * si) + ' rows.');
+  if (a.pegx !== b.pegx) out.push('Pegs are worth more: ' + BASE_PTS * a.pegx + ' → ' + BASE_PTS * b.pegx + ' each.');
   if (a.jackpot !== b.jackpot) out.push('Center jackpot rises: ' + fmtMult(a.jackpot) + ' → ' + fmtMult(b.jackpot) + '.');
   const cnt = arr => arr.reduce((m, v) => (m[v] = (m[v] || 0) + 1, m), {});
   const ca = cnt(a.slots), cb = cnt(b.slots), gone = [], came = [];
