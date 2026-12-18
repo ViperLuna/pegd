@@ -358,7 +358,7 @@ function setupBall() {
   ballNo++;
   const si = stageOf(ballNo), st = STAGES[si];
   if ((ballNo - 1) % STAGE_LEN === 0) {
-    banner = { t: 2.2, text: 'STAGE ' + (si + 1), sub: st.name };
+    banner = { t: 2.2, text: 'STAGE ' + (si + 1), sub: st.name + '  ·  PEGS ' + BASE_PTS * st.pegx };
     if (ballNo > 1) sfx.stage();
     renderStageList();
   }
@@ -830,7 +830,7 @@ function drawHUD(time) {
 function renderStageList() {
   const ol = $('stageList'); ol.innerHTML = '';
   STAGES.forEach((s, i) => {
-    const li = document.createElement('li'); li.textContent = s.name + ' (' + (i * 10 + 1) + '–' + (i * 10 + 10) + ')';
+    const li = document.createElement('li'); li.textContent = s.name + ' (' + (i * 10 + 1) + '–' + (i * 10 + 10) + ') · pegs ' + BASE_PTS * s.pegx;
     if (ballNo && stageOf(ballNo) === i) li.className = 'on'; ol.appendChild(li);
   });
 }
