@@ -14,9 +14,12 @@ const SS_TOP = 772, SS_BOT = 928, NSLOT = 7, SLOT_W = W / NSLOT;   // slot bar a
 let SLOT_TOP = SS_TOP, SLOT_BOT = SS_BOT;                           // where the slots sit in the world (moves down as boards grow)
 let camY = 0, camExtra = 0, boardRows = 14, userScrolled = false, dropPending = null, scrollHintSeen = false;                         // camera scroll, its max, and current row count
 let camX = 0, zoom = 1, zCap = 9;
-const ZMAX = Math.max(1, Math.min(2, +(new URLSearchParams(location.search).get('zoom') || 1.4)));   // follow-cam zoom while the ball is in flight
 const CAM_FOCUS = 400;                                              // screen height the camera tries to keep the ball at
 const BASE_PTS = 10;
+
+// FOLLOW-CAM ZOOM: 1 = no zoom, 1.4 = default, bigger = closer (max 2). Try it live without editing: add ?zoom=1.6 to the URL.
+const ZOOM = 1.4;
+const ZMAX = Math.max(1, Math.min(2, +(new URLSearchParams(location.search).get('zoom') || ZOOM)));
 
 const STAGES = [
   { name: 'WARM-UP',       pegx: 1, jackpot: 5,  slots: [1, 1, 1.5, 2, 2, 3],
