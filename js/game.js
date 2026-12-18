@@ -10,7 +10,10 @@ const TOTAL_BALLS = 50, STAGE_LEN = 10;
 const RB = 10, RP = 7, RS = 10;         // ball / peg / special-peg radius
 const GRAV = 1500, REST = 0.55, MAXV = 1500;
 const RAIL_Y = 128, RAIL_MIN = 26, RAIL_MAX = W - 26;
-const SLOT_TOP = 772, SLOT_BOT = 928, NSLOT = 7, SLOT_W = W / NSLOT;
+const SS_TOP = 772, SS_BOT = 928, NSLOT = 7, SLOT_W = W / NSLOT;   // slot bar as drawn on screen (always visible)
+let SLOT_TOP = SS_TOP, SLOT_BOT = SS_BOT;                           // where the slots sit in the world (moves down as boards grow)
+let camY = 0, camExtra = 0, boardRows = 14;                         // camera scroll, its max, and current row count
+const CAM_FOCUS = 400;                                              // screen height the camera tries to keep the ball at
 const BASE_PTS = 10;
 
 const STAGES = [
@@ -62,6 +65,8 @@ const store = {
 const params = new URLSearchParams(location.search);
 const BOT = params.has('bot');
 const SPEED = clamp(parseFloat(params.get('speed')) || 1, 1, 40);
+const BASE_ROWS = 14;                                                      // stage 1 board (the original single screen)
+const ROW_GAIN = params.has('rowgain') ? clamp(parseInt(params.get('rowgain')) || 0, 0, 12) : 5;   // extra rows per stage; ?rowgain=N to experiment
 
 // ---------------------------------------------------------------- state
 const canvas = $('c'), ctx = canvas.getContext('2d');
@@ -83,17 +88,21 @@ const pegs = [];
 const dividers = [];
 
 // board geometry
-(function build() {
-  for (let r = 0; r < 14; r++) {
+function buildBoard(rows) {
+  boardRows = rows; pegs.length = 0; dividers.length = 0;
+  for (let r = 0; r < rows; r++) {
     const y = 196 + r * 40, even = r % 2 === 0;
     const n = even ? 11 : 10, x0 = even ? 25 : 50;
     for (let i = 0; i < n; i++) {
       if (even && (i === 0 || i === n - 1)) continue;   // no wall-wedge gaps narrower than the ball
-      pegs.push({ x: x0 + i * 50, y, type: 'normal', flash: 0, cd: 0, pair: -1, r: RP });
+      pegs.push({ x: x0 + i * 50, y, type: 'normal', flash: 0, cd: 0, pair: -1, spent: false, r: RP });
     }
   }
+  SLOT_TOP = 196 + (rows - 1) * 40 + 56; SLOT_BOT = SLOT_TOP + (SS_BOT - SS_TOP);
+  camExtra = SLOT_TOP - SS_TOP;
   for (let i = 1; i < NSLOT; i++) dividers.push({ x: i * SLOT_W, y1: SLOT_TOP, y2: SLOT_BOT });
-})();
+}
+buildBoard(BASE_ROWS);
 
 // ---------------------------------------------------------------- audio
 let AC = null, master = null, muted = store.get('muted', false);
@@ -296,7 +305,7 @@ function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.fl
 
 function pickSpecials(st) {
   pegs.forEach(p => { p.type = 'normal'; p.pair = -1; p.cd = 0; p.spent = false; });
-  const pool = pegs.filter(p => p.y > 230 && p.y < 700);
+  const pool = pegs.filter(p => p.y > 230 && p.y < pegs[pegs.length - 1].y - 10);
   const chosen = [];
   const free = (p, d) => chosen.every(c => Math.hypot(c.x - p.x, c.y - p.y) > d);
   const take = (d, far) => {
@@ -306,7 +315,8 @@ function pickSpecials(st) {
     }
     return null;
   };
-  const mix = st.mix;
+  const f = boardRows / BASE_ROWS, mix = {};
+  for (const type in st.mix) mix[type] = type === 'warp' ? 2 * Math.max(1, Math.round(st.mix.warp / 2 * f)) : Math.max(1, Math.round(st.mix[type] * f));
   for (const type in mix) {
     if (type === 'warp') {
       for (let k = 0; k < mix.warp / 2; k++) {
@@ -329,6 +339,7 @@ function setupBall() {
   const others = shuffle(st.slots.slice());
   slotVals = others.slice(0, 3).concat([st.jackpot], others.slice(3));
   slotAnim = 0.45;
+  if ((ballNo - 1) % STAGE_LEN === 0 || !pegs.length) buildBoard(BASE_ROWS + ROW_GAIN * si);
   pickSpecials(st);
   if (ballNo === 4 * STAGE_LEN + 1) stage5Start = score;     // score going into stage 5
   tier = 1 + pendingBoost; pendingBoost = 0;
@@ -350,13 +361,14 @@ function enterMenu() {
 
 function startGame() {
   unlockAudio();
-  score = 0; ballNo = 0; pendingBoost = 0; log = []; stage5Start = null;
+  score = 0; ballNo = (params.has('debug') && parseInt(params.get('skipto')) > 1) ? parseInt(params.get('skipto')) - 1 : 0;   // skipto: test-only
+  pendingBoost = 0; log = []; stage5Start = null;
   $('splash').classList.add('hidden'); $('over').classList.add('hidden'); $('bank').classList.add('hidden');
   setupBall();
 }
 
 function drop() {
-  if (mode !== 'aim') return;
+  if (mode !== 'aim' || camY > 3) return;           // wait for the camera to scroll back to the rail
   mode = 'drop';
   if (tier >= 4) unlock('fullsend');           // earned by actually dropping the x4+ ball, not by aiming it
   ball = { x: aimX, y: RAIL_Y + 6, vx: rnd(-12, 12), vy: 40 };
@@ -526,6 +538,13 @@ function floatText(x, y, text, color, life = 0.9, size = 16) { floats.push({ x, 
 // ---------------------------------------------------------------- update
 function update(dt) {
   updateMood();
+  // camera: follow the ball down, hold at the slots while it lands, glide back up for the next ball
+  let camT = 0;
+  if (mode === 'drop' && ball) camT = ball.y - CAM_FOCUS; else if (mode === 'landed') camT = camExtra;
+  camT = clamp(camT, 0, camExtra);
+  camY += (camT - camY) * Math.min(1, dt * (mode === 'drop' ? 10 : mode === 'landed' ? 6 : 14));
+  if (mode === 'drop' && ball) camY = clamp(camY, ball.y - 640, ball.y - 180);   // never lose the ball
+  camY = clamp(camY, 0, camExtra);
   for (const p of pegs) { p.flash = Math.max(0, p.flash - dt * 3.5); p.cd = Math.max(0, p.cd - dt); }
   if (shake > 0) shake = Math.max(0, shake - dt * 40);
   if (banner.t > 0) banner.t -= dt;
@@ -577,41 +596,21 @@ function draw(time) {
   ctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
   const S = scale * dpr;
   const sx = shake ? rnd(-shake, shake) * 0.3 : 0, sy = shake ? rnd(-shake, shake) * 0.3 : 0;
-  ctx.setTransform(S, 0, 0, S, sx * S, sy * S);
+  const screenLayer = () => ctx.setTransform(S, 0, 0, S, sx * S, sy * S);
+  const worldLayer = () => ctx.setTransform(S, 0, 0, S, sx * S, (sy - camY) * S);
 
-  // rail + aim guide
+  // ---- world layer, part 1: rail, aim guide, pegs (these scroll)
+  worldLayer();
   ctx.strokeStyle = '#52e3ff55'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(RAIL_MIN - 8, RAIL_Y); ctx.lineTo(RAIL_MAX + 8, RAIL_Y); ctx.stroke();
   ctx.strokeStyle = '#52e3ff'; ctx.lineWidth = 1; ctx.beginPath();
   ctx.moveTo(RAIL_MIN - 8, RAIL_Y); ctx.lineTo(RAIL_MAX + 8, RAIL_Y); ctx.stroke();
   if (mode === 'aim') {
     ctx.save(); ctx.setLineDash([3, 9]); ctx.strokeStyle = '#9bf0ff44'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(aimX, RAIL_Y + 14); ctx.lineTo(aimX, SLOT_TOP); ctx.stroke(); ctx.restore();
-    drawBall(aimX, RAIL_Y, 1);
+    ctx.beginPath(); ctx.moveTo(aimX, RAIL_Y + 14); ctx.lineTo(aimX, SS_TOP); ctx.stroke(); ctx.restore();
   }
-
-  // slots
-  const labelFlicker = slotAnim > 0;
-  for (let i = 0; i < NSLOT; i++) {
-    const x = i * SLOT_W, m = slotVals[i] ?? 1, col = slotColor(m);
-    const g = ctx.createLinearGradient(0, SLOT_TOP, 0, SLOT_BOT);
-    g.addColorStop(0, col + '10'); g.addColorStop(1, col + (landedSlot === i ? 'aa' : '40'));
-    ctx.fillStyle = g; ctx.fillRect(x + 2, SLOT_TOP, SLOT_W - 4, SLOT_BOT - SLOT_TOP);
-    ctx.fillStyle = col; ctx.fillRect(x + 6, SLOT_BOT - 3, SLOT_W - 12, 3);
-    const shown = labelFlicker ? STAGES[0].slots[Math.floor(time / 55 + i) % 6] : m;
-    ctx.font = '900 ' + (i === 3 ? 26 : 22) + 'px Orbitron, sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fillStyle = labelFlicker ? '#9bf0ff' : col;
-    ctx.fillText(labelFlicker ? fmtMult(shown) : fmtMult(m), x + SLOT_W / 2, SLOT_TOP + 80);
-    ctx.shadowBlur = 0;
-  }
-  ctx.strokeStyle = '#52e3ff'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  ctx.shadowColor = '#52e3ff'; ctx.shadowBlur = 10;
-  for (const d of dividers) { ctx.beginPath(); ctx.moveTo(d.x, d.y1); ctx.lineTo(d.x, d.y2); ctx.stroke(); }
-  ctx.shadowBlur = 0;
-
-  // pegs
   for (const p of pegs) {
+    const vy = p.y - camY; if (vy < -24 || vy > H + 24) continue;          // off-screen: skip
     const spr = sprites[p.type];
     if (p.type !== 'normal') {
       const pulse = 0.5 + 0.5 * Math.sin(time / 260 + p.x);
@@ -624,7 +623,37 @@ function draw(time) {
     }
   }
 
-  // trail + ball
+  // ---- screen layer: header fade + fixed slot bar (pegs scroll underneath both)
+  screenLayer();
+  const hg = ctx.createLinearGradient(0, 0, 0, 128);
+  hg.addColorStop(0, '#04244aff'); hg.addColorStop(0.72, '#04244af0'); hg.addColorStop(1, '#04244a00');
+  ctx.fillStyle = hg; ctx.fillRect(0, 0, W, 128);
+  const bgp = ctx.createLinearGradient(0, SS_TOP - 46, 0, SS_TOP);
+  bgp.addColorStop(0, '#010c1c00'); bgp.addColorStop(1, '#010c1cff');
+  ctx.fillStyle = bgp; ctx.fillRect(0, SS_TOP - 46, W, 46);
+  ctx.fillStyle = '#010c1c'; ctx.fillRect(0, SS_TOP, W, H - SS_TOP);
+  const labelFlicker = slotAnim > 0;
+  for (let i = 0; i < NSLOT; i++) {
+    const x = i * SLOT_W, m = slotVals[i] ?? 1, col = slotColor(m);
+    const g = ctx.createLinearGradient(0, SS_TOP, 0, SS_BOT);
+    g.addColorStop(0, col + '10'); g.addColorStop(1, col + (landedSlot === i ? 'aa' : '40'));
+    ctx.fillStyle = g; ctx.fillRect(x + 2, SS_TOP, SLOT_W - 4, SS_BOT - SS_TOP);
+    ctx.fillStyle = col; ctx.fillRect(x + 6, SS_BOT - 3, SLOT_W - 12, 3);
+    const shown = labelFlicker ? STAGES[0].slots[Math.floor(time / 55 + i) % 6] : m;
+    ctx.font = '900 ' + (i === 3 ? 26 : 22) + 'px Orbitron, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.fillStyle = labelFlicker ? '#9bf0ff' : col;
+    ctx.fillText(labelFlicker ? fmtMult(shown) : fmtMult(m), x + SLOT_W / 2, SS_TOP + 80);
+    ctx.shadowBlur = 0;
+  }
+  ctx.strokeStyle = '#52e3ff'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.shadowColor = '#52e3ff'; ctx.shadowBlur = 10;
+  for (const d of dividers) { ctx.beginPath(); ctx.moveTo(d.x, SS_TOP); ctx.lineTo(d.x, SS_BOT); ctx.stroke(); }
+  ctx.shadowBlur = 0;
+
+  // ---- world layer, part 2: ball, trail, effects (on top of the slot bar so the ball lands visibly inside it)
+  worldLayer();
+  if (mode === 'aim') drawBall(aimX, RAIL_Y, 1);
   if (trail.length > 1 && mode === 'drop') {
     for (let i = 1; i < trail.length; i++) {
       ctx.strokeStyle = 'rgba(155,240,255,' + (0.5 * (1 - i / trail.length)) + ')';
@@ -633,8 +662,6 @@ function draw(time) {
     }
   }
   if (ball) drawBall(ball.x, ball.y, mode === 'landed' ? Math.max(0, landedTimer / 1.25) * 0.6 + 0.4 : 1);
-
-  // particles + floaters
   ctx.globalCompositeOperation = 'lighter';
   for (const p of particles) {
     ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.color;
@@ -649,15 +676,16 @@ function draw(time) {
   }
   ctx.globalAlpha = 1; ctx.shadowBlur = 0;
 
+  // ---- screen layer: HUD + stage banner
+  screenLayer();
   drawHUD(time);
-
   if (banner.t > 0 && mode !== 'splash') {
     const a = Math.min(1, banner.t * 2, (2.2 - banner.t) * 4);
     ctx.globalAlpha = Math.max(0, a); ctx.textAlign = 'center';
     ctx.shadowColor = '#52e3ff'; ctx.shadowBlur = 24; ctx.fillStyle = '#e8fbff';
     ctx.font = '900 54px Orbitron, sans-serif'; ctx.fillText(banner.text, W / 2, 430);
     ctx.font = '900 20px Orbitron, sans-serif'; ctx.fillStyle = '#ffd23f'; ctx.shadowColor = '#ffd23f';
-    ctx.fillText(banner.sub, W / 2, 478);
+    ctx.fillText(banner.sub + (boardRows > BASE_ROWS ? '  ·  ' + boardRows + ' ROWS' : ''), W / 2, 478);
     ctx.shadowBlur = 0; ctx.globalAlpha = 1;
   }
 }
@@ -777,6 +805,6 @@ function frame(now) {
 setMute(muted); renderStageList(); renderAch($('achSide')); updateSide(); resize();
 for (const [min, name] of RANKS) void min, void name;
 if (BOT) { $('splash').classList.add('hidden'); startGame(); }
-if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
+if (params.has('debug')) window.__pegd = { music: () => ({ mood, stingerActive, lastStinger, stingers: Object.keys(stingerBuf), tracks: Object.fromEntries(Object.keys(TRACKS).map(k => [k, TRACKS[k].el ? { paused: TRACKS[k].el.paused, failed: !!TRACKS[k].failed, gain: +TRACKS[k].gain.gain.value.toFixed(2), t: +TRACKS[k].el.currentTime.toFixed(1) } : null])) }), primed: () => audioPrimed, doBank, doKeep, lb: () => lb, get state() { return { boardRows, camY, camExtra, stage5Start, ach: Object.assign({}, ach), tierLog: tierLog.slice(), maxTier, stuckEvents, mode, ballNo, score, tier, base, slotVals: slotVals.slice(), log: log.slice(), games }; }, drop, startGame };
 requestAnimationFrame(frame);
 })();

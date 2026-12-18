@@ -23,3 +23,6 @@ Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle
 
 ### Landing stingers
 `assets/sfx/land-{jackpot,good,zero,bad}.wav` play the instant a ball lands, cutting the song; when one ends the music returns to the current mood (normally Waiting). Jackpot = center slot, Zero = ×0, Bad = negative or ×0.5 slots, Good = everything else. All are loudness-matched to the songs (-14.3 LUFS).
+
+## Board length
+The board grows each stage: 14 rows in stage 1, then +5 per stage (19, 24, 29, 34). A camera follows the ball down while the slot bar, HUD and header stay fixed; special-peg counts scale with length. Try other growth rates with `?rowgain=N` (0 keeps every stage at 14 rows). Test-only: `?debug&skipto=41` starts a run at ball 41.
