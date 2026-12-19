@@ -28,7 +28,7 @@ Starts on the title-screen tap, as iOS/Safari requires, and obeys the SFX toggle
 The board grows each stage: 14 rows in stage 1, then +5 per stage (19, 24, 29, 34). A camera follows the ball down while the slot bar, HUD and header stay fixed; special-peg counts scale with length. Try other growth rates with `?rowgain=N` (0 keeps every stage at 14 rows). Test-only: `?debug&skipto=41` starts a run at ball 41.
 
 ## Bankrupt
-From ball 45 on, one of the two x0 slots turns into BANKRUPT (random position, reshuffled every ball). Landing it ends the run on the spot and you keep only the cash locked in after stage 1 (stage 1's Bank window has no bank button, just an explanation of the guarantee). A bankrupt run isn't recorded on the boards. The Bank window announces it before ball 45 and reminds in every window after. All Bank window text (board growth, jackpot, slot swaps, new pegs) is generated from the stage data, so retuning a stage updates the warnings automatically.
+From ball 45 on, one of the two x0 slots turns into BANKRUPT (random position, reshuffled every ball). Landing it ends the run on the spot and you keep only the cash locked in after stage 1 (stage 1's Bank window has no bank button, just an explanation of the guarantee). A bankrupt run goes on the Losers board with its take-home amount. The Bank window announces it before ball 45 and reminds in every window after. All Bank window text (board growth, jackpot, slot swaps, new pegs) is generated from the stage data, so retuning a stage updates the warnings automatically.
 
 ## Leaderboards
 Three local boards: **Survived**, **Banked**, and **Losers**. Any run that ends below zero (banked, survived, or bankrupt while in debt) goes only on the Losers board, ranked most negative first.

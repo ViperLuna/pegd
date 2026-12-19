@@ -587,10 +587,10 @@ function endGame(kind) {
   if (score < 0) unlock('pegd');
   if (kind === 'survived' && stage5Start !== null && score > stage5Start) unlock('survivor');   // stage 5 was a net gain
   let entry = null, pos = 0;
-  const lose = score < 0, key = lose ? 'losers' : bust ? null : kind;   // negative -> Losers; bankrupt at 0 -> no board
+  const lose = score < 0, key = (lose || bust) ? 'losers' : kind;   // negative or bankrupt (with its take-home) -> Losers
   if (key) {
     const list = lb[key]; entry = { score, balls: ballNo, kind, t: Date.now() };
-    list.push(entry); list.sort(lose ? (a, b) => a.score - b.score : (a, b) => b.score - a.score);
+    list.push(entry); list.sort(key === 'losers' ? (a, b) => a.score - b.score : (a, b) => b.score - a.score);
     pos = list.indexOf(entry) + 1; if (list.length > 10) list.length = 10;
     store.set('lb', lb);
   }
@@ -602,7 +602,7 @@ function endGame(kind) {
   $('rank').textContent = rank;
   $('boardPos').textContent = !key ? 'No score recorded' : pos <= 10 ? '#' + pos + ' on the ' + (lose ? 'LOSERS' : kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
   const nb = $('newBest'); nb.textContent = lose ? 'WORST RUN YET' : 'NEW #1'; nb.classList.toggle('neg', lose);
-  nb.classList.toggle('hidden', !key || pos !== 1);
+  nb.classList.toggle('hidden', !key || pos !== 1 || (key === 'losers' && !lose));
   renderBoard($('overSurvived'), 'survived', 3, key === 'survived' ? entry : null, false);
   renderBoard($('overBanked'), 'banked', 3, key === 'banked' ? entry : null, false);
   renderBoard($('overLosers'), 'losers', 3, key === 'losers' ? entry : null, false);
