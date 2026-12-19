@@ -58,7 +58,7 @@ const BANKRUPT_FROM = 45;               // from this ball on, one x0 slot become
 const EVENTS = [
   { ball: 41, title: 'THE FINALE', danger: false, text: 'In stage 5 the Bank prompt comes after every ball. Bank it now, or risk the next one.' },
   { ball: BANKRUPT_FROM, title: 'NEW: BANKRUPT SLOT', danger: true,
-    text: 'One of the ×0 slots turns into BANKRUPT. Land it and your run ENDS: you leave with nothing. Bank now to keep your score.' },
+    text: 'One of the ×0 slots turns into BANKRUPT. Land it and your run ENDS: you leave with nothing. Bank now to keep your cash.' },
 ];
 const HAZARDS = [
   { from: 41, text: '−×2 slot is live: a big ball can cost you.' },
@@ -78,7 +78,10 @@ const ACH = {
 const $ = id => document.getElementById(id);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const fmt = n => (n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('en-US');
+const fmt = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');   // all money gets a $
+const PEG_RAISE = 1.15;                                                                      // from the first Bankrupt ball, peg values climb 15% every ball
+const pegMult = n => STAGES[stageOf(n)].pegx * (n >= BANKRUPT_FROM ? Math.pow(PEG_RAISE, n - BANKRUPT_FROM + 1) : 1);
+const pegValue = n => Math.round(BASE_PTS * pegMult(n));
 const fmtMult = m => (m === 'bankrupt' ? 'BANKRUPT' : m < 0 ? '−×' + Math.abs(m) : '×' + m);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pegd.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -366,7 +369,7 @@ function setupBall() {
   ballNo++;
   const si = stageOf(ballNo), st = STAGES[si];
   if ((ballNo - 1) % STAGE_LEN === 0) {
-    banner = { t: 2.2, text: 'STAGE ' + (si + 1), sub: st.name + '  ·  PEGS ' + BASE_PTS * st.pegx };
+    banner = { t: 2.2, text: 'STAGE ' + (si + 1), sub: st.name + '  ·  PEGS ' + fmt(pegValue(ballNo)) };
     if (ballNo > 1) sfx.stage();
     renderStageList();
   }
@@ -420,11 +423,11 @@ function release(x) {
 function pegHit(p, nx, ny, speed) {
   const t = TYPES[p.type];
   p.flash = 1; hitCount++;
-  const px = STAGES[stageOf(ballNo)].pegx;          // peg values scale up each stage
-  let pts = t.pts * px * tier;
+  const px = pegMult(ballNo);          // peg values scale up each stage
+  let pts = Math.round(t.pts * px * tier);
   switch (p.type) {
     case 'bumper': ball.vx += nx * 650; ball.vy += ny * 650; sfx.bumper(); burst(p.x, p.y, t.color, 12); break;
-    case 'gold': sfx.gold(); burst(p.x, p.y, t.color, 14); floatText(p.x, p.y - 14, '+' + pts, t.color); break;
+    case 'gold': sfx.gold(); burst(p.x, p.y, t.color, 14); floatText(p.x, p.y - 14, fmt(pts), t.color); break;
     case 'boost':
       if (boostedThisDrop.size === 0) {                  // first boost this drop: chain up one tier
         pendingBoost = tier;                              // next ball = tier + 1
@@ -438,10 +441,10 @@ function pegHit(p, nx, ny, speed) {
       p.spent = true;
       if (STAGES[stageOf(ballNo)].dudShared) for (const q of pegs) if (q.type === 'dud') q.spent = true;   // early stages: one dud disables them all this drop
       base = Math.round(base / 2); pts = 0; sfx.bad(); burst(p.x, p.y, t.color, 10);
-      floatText(p.x, p.y - 14, '½ BASE', t.color); break;
+      floatText(p.x, p.y - 14, fmt(Math.max(0, base)), t.color); break;   // shows the base you're left with, as a plain $ amount
     case 'sub':
-      pts = -50 * px * tier; sfx.bad(); burst(p.x, p.y, t.color, 12);
-      floatText(p.x, p.y - 14, '−' + Math.abs(pts), t.color); break;
+      pts = -Math.round(50 * px * tier); sfx.bad(); burst(p.x, p.y, t.color, 12);
+      floatText(p.x, p.y - 14, fmt(pts), t.color); break;
     default: sfx.hit();
   }
   base += pts;
@@ -513,7 +516,7 @@ function land() {
   const result = bust ? -Math.max(0, score) : Math.round(base * m);     // bankrupt wipes everything you had
   score += result; bankruptHit = bust;
   const cx = slot * SLOT_W + SLOT_W / 2;
-  floatText(cx, SLOT_TOP - 20, (result >= 0 ? '+' : '−') + fmt(Math.abs(result)), result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#9bf0ff', 1.4, 30);
+  floatText(cx, SLOT_TOP - 20, fmt(result), result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#9bf0ff', 1.4, 30);
   burst(cx, SLOT_TOP + 30, result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#52e3ff', 26);
   shake = bust ? 26 : result < 0 || m >= 5 ? 14 : 6;
   if (bust) floatText(cx, SLOT_TOP - 58, 'BANKRUPT', '#ff1744', 2, 28);
@@ -535,7 +538,7 @@ function afterLanding() {
 function stageChanges(si) {                  // auto-generated from the stage data, so it never goes stale when we retune
   const a = STAGES[si - 1], b = STAGES[si], out = [];
   if (ROW_GAIN > 0) out.push('Board grows to ' + (BASE_ROWS + ROW_GAIN * si) + ' rows.');
-  if (a.pegx !== b.pegx) out.push('Pegs are worth more: ' + BASE_PTS * a.pegx + ' → ' + BASE_PTS * b.pegx + ' each.');
+  if (a.pegx !== b.pegx) out.push('Pegs are worth more: ' + fmt(BASE_PTS * a.pegx) + ' → ' + fmt(BASE_PTS * b.pegx) + ' each.');
   if (a.jackpot !== b.jackpot) out.push('Center jackpot rises: ' + fmtMult(a.jackpot) + ' → ' + fmtMult(b.jackpot) + '.');
   const cnt = arr => arr.reduce((m, v) => (m[v] = (m[v] || 0) + 1, m), {});
   const ca = cnt(a.slots), cb = cnt(b.slots), gone = [], came = [];
@@ -559,6 +562,7 @@ function showBank() {
   const notes = [];
   if ((N - 1) % STAGE_LEN === 0) stageChanges(stageOf(N)).forEach(t => notes.push({ t, remind: false }));
   HAZARDS.filter(h => h.from < N).forEach(h => notes.push({ t: h.text, remind: true }));
+  if (N >= BANKRUPT_FROM) notes.push({ t: 'Peg values climb 15% every ball: ' + fmt(pegValue(N - 1)) + ' → ' + fmt(pegValue(N)) + ' each.', remind: N > BANKRUPT_FROM });
   const ev = EVENTS.filter(e => e.ball === N);
   const al = $('bankAlert');
   al.classList.toggle('hidden', !ev.length);
@@ -822,7 +826,7 @@ function drawBall(x, y, a) {
 function drawHUD(time) {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left'; ctx.fillStyle = '#6fa6bd'; ctx.font = '700 11px Orbitron, sans-serif';
-  ctx.fillText('SCORE', 22, 28);
+  ctx.fillText('CASH', 22, 28);
   ctx.font = '900 38px Orbitron, sans-serif'; ctx.fillStyle = score < 0 ? '#ff4f6d' : '#9bf0ff';
   ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 14; ctx.fillText(fmt(score), 22, 68); ctx.shadowBlur = 0;
   ctx.textAlign = 'right'; ctx.fillStyle = '#6fa6bd'; ctx.font = '700 11px Orbitron, sans-serif';
@@ -847,7 +851,7 @@ function drawHUD(time) {
 function renderStageList() {
   const ol = $('stageList'); ol.innerHTML = '';
   STAGES.forEach((s, i) => {
-    const li = document.createElement('li'); li.textContent = s.name + ' (' + (i * 10 + 1) + '–' + (i * 10 + 10) + ') · pegs ' + BASE_PTS * s.pegx;
+    const li = document.createElement('li'); li.textContent = s.name + ' (' + (i * 10 + 1) + '–' + (i * 10 + 10) + ') · pegs ' + fmt(BASE_PTS * s.pegx) + (i === 4 ? '+' : '');
     if (ballNo && stageOf(ballNo) === i) li.className = 'on'; ol.appendChild(li);
   });
 }
