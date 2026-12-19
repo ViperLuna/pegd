@@ -58,12 +58,12 @@ const BANKRUPT_FROM = 45;               // from this ball on, one x0 slot become
 const EVENTS = [
   { ball: 41, title: 'THE FINALE', danger: false, text: 'In stage 5 the Bank prompt comes after every ball. Bank it now, or risk the next one.' },
   { ball: BANKRUPT_FROM, title: 'NEW: BANKRUPT SLOT', danger: true,
-    text: 'One of the ×0 slots turns into BANKRUPT. Land it and your run ENDS: you leave with nothing. Bank now to keep your cash.' },
+    text: 'One of the ×0 slots turns into BANKRUPT. Land it and your run ENDS: you leave with only your locked-in stage 1 cash. Bank now to keep everything.' },
 ];
 const HAZARDS = [
   { from: 41, text: '−×2 slot is live: a big ball can cost you.' },
   { from: 41, text: 'Subtractor pegs are live: they eat base points.' },
-  { from: BANKRUPT_FROM, text: 'BANKRUPT is live: one ×0 slot ends your run with nothing.' },
+  { from: BANKRUPT_FROM, text: 'BANKRUPT is live: one ×0 slot ends your run. You keep only your locked-in stage 1 cash.' },
 ];
 const PEG_NEWS = { dud: 'Dud pegs appear: they halve your base. Touch one and ALL duds are disabled for that drop.', sub: 'Subtractor pegs appear: they eat base points.' };
 const ACH = {
@@ -109,7 +109,7 @@ scrollHintSeen = store.get('scrolled', false);
 const BANKAT = parseInt(params.get('bankAt')) || 0; let botT = 0;
 let ach = store.get('ach', {});
 if (store.get('achv', 1) < 2) { delete ach.survivor; store.set('ach', ach); store.set('achv', 2); }   // Survivor's rule changed: one-time reset
-let stage5Start = null;
+let stage5Start = null, vault = 0;                  // vault = cash locked in after stage 1: Bankrupt can't take it
 let pendingBoost = 0, tier = 1, base = 0, baseShown = 0;
 let aimX = W / 2, aimDir = 1, ball = null, trail = [];
 let slotVals = [], slotAnim = 0, landedSlot = -1, landedTimer = 0;
@@ -403,7 +403,7 @@ function enterMenu() {
 function startGame() {
   unlockAudio();
   score = 0; ballNo = (params.has('debug') && parseInt(params.get('skipto')) > 1) ? parseInt(params.get('skipto')) - 1 : 0;   // skipto: test-only
-  pendingBoost = 0; log = []; stage5Start = null;
+  pendingBoost = 0; log = []; stage5Start = null; vault = 0;
   $('splash').classList.add('hidden'); $('over').classList.add('hidden'); $('bank').classList.add('hidden');
   setupBall();
 }
@@ -513,7 +513,7 @@ function land() {
   landedSlot = slot; mode = 'landed'; landedTimer = 1.25;
   if (boostedThisDrop.size === 0) pendingBoost = 0;        // missed a boost peg: chain breaks
   const bust = m === 'bankrupt';
-  const result = bust ? -Math.max(0, score) : Math.round(base * m);     // bankrupt wipes everything you had
+  const result = bust ? Math.min(score, vault) - score : Math.round(base * m);     // bankrupt wipes everything except the stage 1 vault
   score += result; bankruptHit = bust;
   const cx = slot * SLOT_W + SLOT_W / 2;
   floatText(cx, SLOT_TOP - 20, fmt(result), result < 0 ? '#ff4f6d' : m >= 5 ? '#ffd23f' : '#9bf0ff', 1.4, 30);
@@ -553,6 +553,8 @@ function stageChanges(si) {                  // auto-generated from the stage da
 
 function showBank() {
   mode = 'bank';
+  if (ballNo === STAGE_LEN) vault = Math.max(0, score);                 // stage 1 is guaranteed
+  const free = ballNo === STAGE_LEN;                                     // stage 1 window: nothing to bank yet, just the explanation
   const N = ballNo + 1, last = ballNo > 4 * STAGE_LEN, nextSt = STAGES[stageOf(N)];
   $('bankScore').textContent = fmt(score); $('bankScore').classList.toggle('neg', score < 0);
   $('bankTitle').textContent = last ? 'BANK IT?' : 'STAGE ' + (stageOf(ballNo) + 1) + ' CLEARED';
@@ -563,18 +565,20 @@ function showBank() {
   if ((N - 1) % STAGE_LEN === 0) stageChanges(stageOf(N)).forEach(t => notes.push({ t, remind: false }));
   HAZARDS.filter(h => h.from < N).forEach(h => notes.push({ t: h.text, remind: true }));
   if (N >= BANKRUPT_FROM) notes.push({ t: 'Peg values climb 15% every ball: ' + fmt(pegValue(N - 1)) + ' → ' + fmt(pegValue(N)) + ' each.', remind: N > BANKRUPT_FROM });
-  const ev = EVENTS.filter(e => e.ball === N);
+  if (!free && vault > 0) notes.push({ t: 'Locked in: ' + fmt(vault) + '. Bankrupt can\'t take it.', remind: true });
+  const ev = free ? [{ title: fmt(vault) + ' LOCKED IN', text: 'Everything you made in stage 1 is guaranteed. Whatever happens from here, even Bankrupt, you walk away with it. Banking opens after stage 2.', danger: false }] : EVENTS.filter(e => e.ball === N);
   const al = $('bankAlert');
   al.classList.toggle('hidden', !ev.length);
   if (ev.length) { $('bankAlertTitle').textContent = ev[0].title; $('bankAlertText').textContent = ev[0].text; al.classList.toggle('gold', !ev[0].danger); }
   const ul = $('bankNotes'); ul.innerHTML = '';
   notes.forEach(n => { const li = document.createElement('li'); li.textContent = n.t; if (n.remind) li.className = 'remind'; ul.appendChild(li); });
   ul.classList.toggle('hidden', !notes.length);
-  $('bankBtn').textContent = 'BANK ' + fmt(score);
+  $('bankBtn').textContent = 'BANK ' + fmt(score); $('bankBtn').classList.toggle('hidden', free);
+  $('bankHint').classList.toggle('hidden', free); $('keepBtn').textContent = free ? 'CONTINUE' : 'KEEP GOING'; $('keepBtn').classList.toggle('ghost', !free);
   $('bank').classList.remove('hidden'); updateSide();
   if (params.has('debug')) (window.__bankLog = window.__bankLog || []).push({ after: ballNo, alert: ev[0] ? ev[0].title : null, notes: notes.map(n => n.t) });
 }
-function doBank() { if (mode !== 'bank') return; $('bank').classList.add('hidden'); endGame('banked'); }
+function doBank() { if (mode !== 'bank' || ballNo === STAGE_LEN) return; $('bank').classList.add('hidden'); endGame('banked'); }
 function doKeep() { if (mode !== 'bank') return; $('bank').classList.add('hidden'); setupBall(); }
 
 function endGame(kind) {
@@ -592,7 +596,7 @@ function endGame(kind) {
   }
   let rank = RANKS[0][1];
   for (const [min, name] of RANKS) if (score >= min) rank = name;
-  if (bust) rank = 'LEFT WITH NOTHING';
+  if (bust) rank = score > 0 ? 'ONLY THE VAULT' : 'LEFT WITH NOTHING';
   $('endKind').textContent = bust ? 'BANKRUPT AT BALL ' + ballNo : kind === 'banked' ? 'BANKED AT BALL ' + ballNo : 'SURVIVED ALL ' + TOTAL_BALLS;
   const fs = $('finalScore'); fs.textContent = fmt(score); fs.classList.toggle('neg', score < 0 || bust);
   $('rank').textContent = rank;
