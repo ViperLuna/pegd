@@ -600,7 +600,7 @@ function endGame(kind) {
   $('endKind').textContent = bust ? 'BANKRUPT AT BALL ' + ballNo : kind === 'banked' ? 'BANKED AT BALL ' + ballNo : 'SURVIVED ALL ' + TOTAL_BALLS;
   const fs = $('finalScore'); fs.textContent = fmt(score); fs.classList.toggle('neg', score < 0 || bust);
   $('rank').textContent = rank;
-  $('boardPos').textContent = !key ? 'No score recorded' : pos <= 10 ? '#' + pos + ' on the ' + (lose ? 'LOSERS' : kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
+  $('boardPos').textContent = !key ? 'No score recorded' : pos <= 10 ? '#' + pos + ' on the ' + (key === 'losers' ? 'LOSERS' : kind === 'banked' ? 'BANKED' : 'SURVIVED') + ' board' : '';
   const nb = $('newBest'); nb.textContent = lose ? 'WORST RUN YET' : 'NEW #1'; nb.classList.toggle('neg', lose);
   nb.classList.toggle('hidden', !key || pos !== 1 || (key === 'losers' && !lose));
   renderBoard($('overSurvived'), 'survived', 3, key === 'survived' ? entry : null, false);
