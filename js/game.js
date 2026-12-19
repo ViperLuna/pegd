@@ -25,15 +25,15 @@ const PACE = Math.max(0.4, Math.min(1.5, +(new URLSearchParams(location.search).
 const ZMAX = Math.max(1, Math.min(2, +(new URLSearchParams(location.search).get('zoom') || ZOOM)));
 
 const STAGES = [
-  { name: 'WARM-UP',       pegx: 1, jackpot: 5,  slots: [1, 1, 1.5, 2, 2, 3],
+  { name: 'WARM-UP',       dudShared: true, pegx: 1, jackpot: 5,  slots: [1, 1, 1.5, 2, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 1, warp: 2 } },
-  { name: 'GETTING SPICY', pegx: 1.5, jackpot: 6,  slots: [0.5, 1, 1.5, 2, 2, 3],
+  { name: 'GETTING SPICY', dudShared: true, pegx: 1.5, jackpot: 6,  slots: [0.5, 1, 1.5, 2, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 2, warp: 2 } },
-  { name: 'DEAD ZONES',    pegx: 2, jackpot: 7,  slots: [0, 0.5, 0.5, 1, 2, 3],
+  { name: 'DEAD ZONES',    dudShared: true, pegx: 2, jackpot: 7,  slots: [0, 0.5, 0.5, 1, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 1, warp: 2, dud: 2 } },
-  { name: 'NO MERCY',      pegx: 5, jackpot: 8,  slots: [0, 0, 0.5, 1, 2, 3],
+  { name: 'NO MERCY',      dudShared: false, pegx: 5, jackpot: 8,  slots: [0, 0, 0.5, 1, 2, 3],
     mix: { bumper: 2, gold: 1, boost: 1, warp: 4, dud: 3 } },
-  { name: "PEG'D",         pegx: 10, jackpot: 10, slots: [0, 0, -2, 1, 2, 3],
+  { name: "PEG'D",         dudShared: false, pegx: 10, jackpot: 10, slots: [0, 0, -2, 1, 2, 3],
     mix: { bumper: 2, gold: 2, boost: 1, warp: 2, dud: 2, sub: 2 } },
 ];
 
@@ -65,7 +65,7 @@ const HAZARDS = [
   { from: 41, text: 'Subtractor pegs are live: they eat base points.' },
   { from: BANKRUPT_FROM, text: 'BANKRUPT is live: one ×0 slot ends your run with nothing.' },
 ];
-const PEG_NEWS = { dud: 'Dud pegs appear: they halve your base (once per drop).', sub: 'Subtractor pegs appear: they eat base points.' };
+const PEG_NEWS = { dud: 'Dud pegs appear: they halve your base. Touch one and ALL duds are disabled for that drop.', sub: 'Subtractor pegs appear: they eat base points.' };
 const ACH = {
   pegd:    { name: "Got Peg'd — finish below zero" },
   jackpot: { name: 'Jackpot — land the center slot' },
@@ -436,6 +436,7 @@ function pegHit(p, nx, ny, speed) {
     case 'dud':
       if (p.spent) { sfx.hit(); break; }                // already fired this drop: acts like a plain peg
       p.spent = true;
+      if (STAGES[stageOf(ballNo)].dudShared) for (const q of pegs) if (q.type === 'dud') q.spent = true;   // early stages: one dud disables them all this drop
       base = Math.round(base / 2); pts = 0; sfx.bad(); burst(p.x, p.y, t.color, 10);
       floatText(p.x, p.y - 14, '½ BASE', t.color); break;
     case 'sub':
@@ -542,6 +543,7 @@ function stageChanges(si) {                  // auto-generated from the stage da
   for (const k in cb) for (let n = 0; n < cb[k] - (ca[k] || 0); n++) came.push(+k);
   gone.sort((x, y) => y - x); came.sort((x, y) => y - x);
   if (came.length) out.push('Slots change: ' + came.map((v, n) => fmtMult(gone[n]) + ' → ' + fmtMult(v)).join(', ') + '.');
+  if (a.dudShared && !b.dudShared) out.push('Duds act separately now: every dud you touch halves your base.');
   for (const t in b.mix) if (!(t in a.mix) && PEG_NEWS[t]) out.push(PEG_NEWS[t]);
   return out;
 }
